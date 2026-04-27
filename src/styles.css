@@ -419,13 +419,12 @@ button { font: inherit; }
 }
 
 .logistics-dashboard {
-  display: grid;
-  grid-template-columns: repeat(12, minmax(0, 1fr));
-  align-content: start;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
   gap: 12px;
   min-height: 0;
-  overflow: auto;
-  padding-right: 4px;
+  overflow: hidden;
 }
 
 .logistics-stat-grid {
@@ -472,7 +471,7 @@ button { font: inherit; }
 .logistics-stat-card.blocked { border-color: rgba(157, 99, 217, 0.34); background: #f7efff; }
 
 .logistics-section {
-  grid-column: span 6;
+  flex: 0 0 auto;
   min-height: 0;
   min-width: 0;
   padding: 14px;
@@ -484,7 +483,61 @@ button { font: inherit; }
 
 .connector-inventory,
 .simulation-scope {
-  grid-column: 1 / -1;
+  width: 100%;
+}
+
+.logistics-type-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
+.logistics-type-tab {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+  padding: 9px 11px;
+  border: 1px solid var(--rail-line);
+  border-radius: 10px;
+  background: rgba(247, 238, 224, 0.82);
+  color: var(--ink);
+  cursor: pointer;
+  text-align: left;
+}
+
+.logistics-type-tab:hover,
+.logistics-type-tab.active {
+  border-color: rgba(157, 99, 217, 0.42);
+  background: #fff8ec;
+  box-shadow: 0 0 0 2px rgba(157, 99, 217, 0.12);
+}
+
+.logistics-type-tab b {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.logistics-type-tab span {
+  color: var(--ink-3);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.logistics-tab-panel {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 12px;
+  min-height: 0;
+  overflow: auto;
+  padding-right: 4px;
 }
 
 .logistics-page .connection-tools .panel-title {
@@ -1740,6 +1793,7 @@ button.slot-chip {
   .inspector-panel { max-height: 220px; border-left: 0; border-top: 1px solid var(--rail-line); }
   .crafting-page, .logistics-page, .qol-page { grid-column: 1; grid-row: 2; padding: 12px; border-left: 0; }
   .logistics-dashboard, .logistics-stat-grid, .qol-dashboard { grid-template-columns: 1fr; }
+  .logistics-type-tabs { grid-template-columns: 1fr; }
   .logistics-section, .connector-inventory, .simulation-scope { grid-column: 1; }
   .network-detail-card div { grid-template-columns: 1fr; }
   .network-detail-card em { text-align: left; white-space: normal; }

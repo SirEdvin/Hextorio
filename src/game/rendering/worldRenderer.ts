@@ -496,17 +496,25 @@ function drawMachineRig(graphics: Phaser.GameObjects.Graphics, x: number, y: num
 }
 
 function drawHatchRing(graphics: Phaser.GameObjects.Graphics, x: number, y: number, slots: SlotGrid): void {
-  const ring = 51;
+  const wheel = hatchWheelMetrics(slots);
   EDGES.forEach((edge) => {
     const edgeSlots = slots[edge.id] ?? [];
     slotOffsets(edgeSlots.length).forEach((offset, slotIndex) => {
       const angle = (Math.PI / 180) * (edge.angle + offset * 18);
       const typeId = edgeSlots[slotIndex] ?? 'empty';
-      const chipX = x + Math.sin(angle) * ring;
-      const chipY = y - 18 - Math.cos(angle) * ring * WORLD_TILT;
-      drawHatchSocket(graphics, chipX, chipY, typeId, 12, typeId === 'empty' ? 0.5 : 0.95);
+      const chipX = x + Math.sin(angle) * wheel.ring;
+      const chipY = y - 18 - Math.cos(angle) * wheel.ring * WORLD_TILT;
+      drawHatchSocket(graphics, chipX, chipY, typeId, wheel.socketSize, typeId === 'empty' ? 0.5 : 0.95);
     });
   });
+}
+
+function hatchWheelMetrics(slots: SlotGrid): { ring: number; socketSize: number } {
+  const slotCount = Object.values(slots).reduce((total, edgeSlots) => total + edgeSlots.length, 0);
+  if (slotCount <= 4) return { ring: 32, socketSize: 10 };
+  if (slotCount <= 6) return { ring: 37, socketSize: 10 };
+  if (slotCount <= 12) return { ring: 44, socketSize: 11 };
+  return { ring: 51, socketSize: 12 };
 }
 
 function slotOffsets(count: number): number[] {

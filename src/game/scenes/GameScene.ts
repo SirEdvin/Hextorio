@@ -1173,10 +1173,8 @@ export class GameScene extends Phaser.Scene {
     if (!canvasPoint) return null;
 
     const worldPoint = this.cameras.main.getWorldPoint(canvasPoint.x, canvasPoint.y);
-    const ring = 51;
-    const maxDistance = 18 / Math.max(0.65, this.cameras.main.zoom);
     let best: HatchWheelTarget | null = null;
-    let bestDistance = maxDistance;
+    let bestDistance = Number.POSITIVE_INFINITY;
 
     const selectedPlacement = this.selectedPlacement();
     const candidates = selectedPlacement
@@ -1191,15 +1189,17 @@ export class GameScene extends Phaser.Scene {
       if (hatchType && !this.machineCanAcceptDraggedHatch(placement, hatchType)) return;
       const positioned = this.positionTile(tile);
       const centerY = positioned.y - 32;
+      const wheel = hatchWheelMetrics(slots);
+      const maxDistance = (wheel.socketSize + 6) / Math.max(0.65, this.cameras.main.zoom);
 
       EDGES.forEach((edge) => {
         const edgeSlots = slots[edge.id] ?? [];
         slotOffsets(edgeSlots.length).forEach((offset, slotIndex) => {
           const angle = (Math.PI / 180) * (edge.angle + offset * 18);
-          const x = positioned.x + Math.sin(angle) * ring;
-          const y = centerY - 18 - Math.cos(angle) * ring * WORLD_TILT;
+          const x = positioned.x + Math.sin(angle) * wheel.ring;
+          const y = centerY - 18 - Math.cos(angle) * wheel.ring * WORLD_TILT;
           const distance = Math.hypot(x - worldPoint.x, y - worldPoint.y);
-          if (distance >= bestDistance) return;
+          if (distance > maxDistance || distance >= bestDistance) return;
           best = { key, edgeId: edge.id, slotIndex };
           bestDistance = distance;
         });
@@ -1897,6 +1897,14 @@ function slotOffsets(count: number): number[] {
   if (count <= 1) return [0];
   if (count === 2) return [-0.55, 0.55];
   return [-1, 0, 1];
+}
+
+function hatchWheelMetrics(slots: SlotGrid): { ring: number; socketSize: number } {
+  const slotCount = Object.values(slots).reduce((total, edgeSlots) => total + edgeSlots.length, 0);
+  if (slotCount <= 4) return { ring: 32, socketSize: 10 };
+  if (slotCount <= 6) return { ring: 37, socketSize: 10 };
+  if (slotCount <= 12) return { ring: 44, socketSize: 11 };
+  return { ring: 51, socketSize: 12 };
 }
 
 function isEnergyHatch(hatchType: HatchTypeId): boolean {

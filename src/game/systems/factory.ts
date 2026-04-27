@@ -137,7 +137,14 @@ interface EnergyTransferCandidate {
   inputState: MachineRuntimeState;
   outputHatch: HatchRuntimeState;
   inputHatch: HatchRuntimeState;
+  outputId: string;
   remaining: number;
+}
+
+interface EnergyTransferGroup {
+  outputId: string;
+  remaining: number;
+  candidates: EnergyTransferCandidate[];
 }
 
 const MAX_MANUAL_GENERATOR_SECONDS = 60;
@@ -765,38 +772,55 @@ export class FactorySimulation {
       const outputHatch = this.getHatchAt(link.output.key, outputSlots, 'energy_out', link.output.edgeId, link.output.slotIndex);
       const inputHatch = this.getHatchAt(link.input.key, inputSlots, 'energy_in', link.input.edgeId, link.input.slotIndex);
       if (!outputHatch || !inputHatch) return [];
-      return [{ outputPlacement, inputPlacement, outputState, inputState, outputHatch, inputHatch, remaining: LV_HATCH_ENERGY_TRANSFER_PER_SECOND }];
+      return [{
+        outputPlacement,
+        inputPlacement,
+        outputState,
+        inputState,
+        outputHatch,
+        inputHatch,
+        outputId: hatchEndpointId(link.output),
+        remaining: LV_HATCH_ENERGY_TRANSFER_PER_SECOND,
+      }];
     });
     if (candidates.length === 0) return;
 
     const transfersByInput = new Map<string, { amount: number; state: MachineRuntimeState; placement: MachinePlacement }>();
-    const startIndex = this.tick % candidates.length;
-    let transferredInRound = true;
-    while (transferredInRound) {
-      transferredInRound = false;
-      for (let offset = 0; offset < candidates.length; offset += 1) {
-        const candidate = candidates[(startIndex + offset) % candidates.length];
-        if (candidate.remaining <= 0) continue;
+    const groups = this.groupEnergyTransfersByOutput(candidates);
+    if (groups.length === 0) return;
+    const groupStartIndex = this.tick % groups.length;
+    for (let groupOffset = 0; groupOffset < groups.length; groupOffset += 1) {
+      const group = groups[(groupStartIndex + groupOffset) % groups.length];
+      const startIndex = this.tick % group.candidates.length;
+      let transferredInRound = true;
+      while (transferredInRound && group.remaining > 0) {
+        transferredInRound = false;
+        for (let offset = 0; offset < group.candidates.length; offset += 1) {
+          const candidate = group.candidates[(startIndex + offset) % group.candidates.length];
+          if (candidate.remaining <= 0 || group.remaining <= 0) continue;
 
-        const transfer = Math.min(
-          ENERGY_ROUND_ROBIN_CHUNK,
-          candidate.remaining,
-          this.availableEnergyForPort(candidate.outputState, candidate.outputHatch),
-          this.fillableEnergyForPort(candidate.inputState, candidate.inputHatch),
-        );
-        if (transfer <= 0) continue;
+          const transfer = Math.min(
+            ENERGY_ROUND_ROBIN_CHUNK,
+            group.remaining,
+            candidate.remaining,
+            this.availableEnergyForPort(candidate.outputState, candidate.outputHatch),
+            this.fillableEnergyForPort(candidate.inputState, candidate.inputHatch),
+          );
+          if (transfer <= 0) continue;
 
-        const drained = this.drainEnergyPort(candidate.outputState, candidate.outputHatch, transfer);
-        const stored = this.fillEnergyPort(candidate.inputState, candidate.inputHatch, drained);
-        if (stored <= 0) continue;
+          const drained = this.drainEnergyPort(candidate.outputState, candidate.outputHatch, transfer);
+          const stored = this.fillEnergyPort(candidate.inputState, candidate.inputHatch, drained);
+          if (stored <= 0) continue;
 
-        candidate.remaining -= stored;
-        candidate.outputState.active = true;
-        const inputKey = `${hexKey(candidate.inputPlacement)}:${candidate.inputHatch.id}`;
-        const summary = transfersByInput.get(inputKey) ?? { amount: 0, state: candidate.inputState, placement: candidate.inputPlacement };
-        summary.amount += stored;
-        transfersByInput.set(inputKey, summary);
-        transferredInRound = true;
+          group.remaining -= stored;
+          candidate.remaining -= stored;
+          candidate.outputState.active = true;
+          const inputKey = `${hexKey(candidate.inputPlacement)}:${candidate.inputHatch.id}`;
+          const summary = transfersByInput.get(inputKey) ?? { amount: 0, state: candidate.inputState, placement: candidate.inputPlacement };
+          summary.amount += stored;
+          transfersByInput.set(inputKey, summary);
+          transferredInRound = true;
+        }
       }
     }
 
@@ -804,6 +828,24 @@ export class FactorySimulation {
       summary.state.status = `Received ${summary.amount} EU.`;
       events.push(`Transferred ${summary.amount} EU to ${MACHINES[summary.placement.machineId].name}.`);
     });
+  }
+
+  private groupEnergyTransfersByOutput(candidates: EnergyTransferCandidate[]): EnergyTransferGroup[] {
+    const groupsByOutput = new Map<string, EnergyTransferGroup>();
+    candidates.forEach((candidate) => {
+      const existing = groupsByOutput.get(candidate.outputId);
+      if (existing) {
+        existing.candidates.push(candidate);
+        return;
+      }
+
+      groupsByOutput.set(candidate.outputId, {
+        outputId: candidate.outputId,
+        remaining: Math.min(LV_HATCH_ENERGY_TRANSFER_PER_SECOND, this.availableEnergyForPort(candidate.outputState, candidate.outputHatch)),
+        candidates: [candidate],
+      });
+    });
+    return [...groupsByOutput.values()].filter((group) => group.remaining > 0);
   }
 
   private transferPipeContents(placements: MachinePlacement[], slotsByKey: Map<string, SlotGrid>, pipeLinks: PipeLink[], events: string[], pipeFlows: PipeFlowSnapshot[]): void {

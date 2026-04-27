@@ -119,9 +119,11 @@ interface HudCallbacks {
 
 export type HudPage = 'world' | 'crafting' | 'logistics' | 'qol';
 export type ConnectionMode = 'none' | 'energy' | 'item_logistics' | 'fluid_logistics';
+type LogisticsTab = 'energy' | 'items' | 'fluids';
 
 export class HudController {
   private activePage: HudPage = 'world';
+  private logisticsTab: LogisticsTab = 'energy';
   private lastState?: HudState;
   private dragGhost?: HTMLElement;
   private itemTooltip?: HTMLElement;
@@ -223,6 +225,15 @@ export class HudController {
         const category = button.dataset.recipeCategory;
         if (isRecipeCategoryFilter(category)) {
           this.recipeCategory = category;
+          if (this.lastState) this.update(this.lastState);
+        }
+      });
+    });
+    this.root.querySelectorAll<HTMLButtonElement>('[data-logistics-tab]').forEach((button) => {
+      button.addEventListener('click', () => {
+        const tab = button.dataset.logisticsTab;
+        if (isLogisticsTab(tab)) {
+          this.logisticsTab = tab;
           if (this.lastState) this.update(this.lastState);
         }
       });
@@ -568,6 +579,8 @@ export class HudController {
 
   private renderLogisticsPage(state: HudState): string {
     const summary = state.logisticsSummary;
+    const itemPipeTypes = summary.pipeNetworks.filter((pipe) => pipe.medium === 'item').length;
+    const fluidPipeTypes = summary.pipeNetworks.filter((pipe) => pipe.medium === 'fluid').length;
     const renderPipeRows = (medium: 'item' | 'fluid') => summary.pipeNetworks.filter((pipe) => pipe.medium === medium).map((pipe) => {
       return `
         <div class="network-row ${pipe.medium}">
@@ -589,7 +602,7 @@ export class HudController {
         </article>
       `;
     }).join('');
-    const pipeDetailRows = summary.pipeNetworkDetails.map((network) => {
+    const renderPipeDetailRows = (medium: 'item' | 'fluid') => summary.pipeNetworkDetails.filter((network) => network.medium === medium).map((network) => {
       const networkIndex = network.id.split(':').pop() ?? '1';
       return `
         <article class="network-detail-card ${network.medium}">
@@ -599,6 +612,53 @@ export class HudController {
         </article>
       `;
     }).join('');
+    const itemPipeDetailRows = renderPipeDetailRows('item');
+    const fluidPipeDetailRows = renderPipeDetailRows('fluid');
+    const logisticsTabs: [LogisticsTab, string, string][] = [
+      ['energy', 'Energy', `${summary.energyNetworks} grid${summary.energyNetworks === 1 ? '' : 's'}`],
+      ['items', 'Items', `${summary.itemPipeSegments} link${summary.itemPipeSegments === 1 ? '' : 's'}`],
+      ['fluids', 'Fluids', `${summary.fluidPipeSegments} link${summary.fluidPipeSegments === 1 ? '' : 's'}`],
+    ];
+    const tabButtons = logisticsTabs.map(([tab, label, meta]) => `
+      <button class="logistics-type-tab ${this.logisticsTab === tab ? 'active' : ''}" data-logistics-tab="${tab}" type="button">
+        <b>${label}</b><span>${escapeHtml(meta)}</span>
+      </button>
+    `).join('');
+    const simulationScope = `
+      <section class="logistics-section simulation-scope">
+        <div class="panel-title"><span>Simulation Scope</span><em>global tick</em></div>
+        <p class="logistics-help">${state.placementsCount} placed machine${state.placementsCount === 1 ? '' : 's'} are simulated every tick, even when outside the current camera render window.</p>
+      </section>
+    `;
+    const tabContent = this.logisticsTab === 'energy'
+      ? `
+        <section class="logistics-section network-detail-list energy">
+          <div class="panel-title"><span>Energy Grid Detail</span><em>${state.powerGrids.length} grid${state.powerGrids.length === 1 ? '' : 's'}</em></div>
+          ${powerGridRows || '<p class="empty-note">No energy grids yet. Add energy hatches and direct LV cable links.</p>'}
+        </section>
+        ${simulationScope}
+      `
+      : this.logisticsTab === 'items'
+        ? `
+          <section class="logistics-section network-list item">
+            <div class="panel-title"><span>Item Pipe Networks</span><em>${summary.itemPipeSegments} links</em></div>
+            ${itemPipeRows || '<p class="empty-note">No item pipe networks placed yet. Use the Items overlay to drag between item hatches.</p>'}
+          </section>
+          <section class="logistics-section network-detail-list pipes">
+            <div class="panel-title"><span>Item Pipe Detail</span><em>${summary.pipeNetworkDetails.filter((network) => network.medium === 'item').length} network${summary.pipeNetworkDetails.filter((network) => network.medium === 'item').length === 1 ? '' : 's'}</em></div>
+            ${itemPipeDetailRows || '<p class="empty-note">No item pipe network components yet.</p>'}
+          </section>
+        `
+        : `
+          <section class="logistics-section network-list fluid">
+            <div class="panel-title"><span>Fluid Pipe Networks</span><em>${summary.fluidPipeSegments} links</em></div>
+            ${fluidPipeRows || '<p class="empty-note">No fluid pipe networks placed yet. Use the Fluids overlay to drag between fluid hatches.</p>'}
+          </section>
+          <section class="logistics-section network-detail-list pipes">
+            <div class="panel-title"><span>Fluid Pipe Detail</span><em>${summary.pipeNetworkDetails.filter((network) => network.medium === 'fluid').length} network${summary.pipeNetworkDetails.filter((network) => network.medium === 'fluid').length === 1 ? '' : 's'}</em></div>
+            ${fluidPipeDetailRows || '<p class="empty-note">No fluid pipe network components yet.</p>'}
+          </section>
+        `;
 
     return `
       <main class="page-panel logistics-page">
@@ -612,8 +672,8 @@ export class HudController {
         <section class="logistics-dashboard">
           <div class="logistics-stat-grid">
             <article class="logistics-stat-card energy"><span>Energy Cable</span><b>${summary.energySegments}</b><em>${summary.energyNetworks} network${summary.energyNetworks === 1 ? '' : 's'}</em></article>
-            <article class="logistics-stat-card item"><span>Item Pipe</span><b>${summary.itemPipeSegments}</b><em>${summary.pipeNetworks.filter((pipe) => pipe.medium === 'item').length} item pipe type${summary.pipeNetworks.filter((pipe) => pipe.medium === 'item').length === 1 ? '' : 's'}</em></article>
-            <article class="logistics-stat-card fluid"><span>Fluid Pipe</span><b>${summary.fluidPipeSegments}</b><em>${summary.pipeNetworks.filter((pipe) => pipe.medium === 'fluid').length} fluid pipe type${summary.pipeNetworks.filter((pipe) => pipe.medium === 'fluid').length === 1 ? '' : 's'}</em></article>
+            <article class="logistics-stat-card item"><span>Item Pipe</span><b>${summary.itemPipeSegments}</b><em>${itemPipeTypes} item pipe type${itemPipeTypes === 1 ? '' : 's'}</em></article>
+            <article class="logistics-stat-card fluid"><span>Fluid Pipe</span><b>${summary.fluidPipeSegments}</b><em>${fluidPipeTypes} fluid pipe type${fluidPipeTypes === 1 ? '' : 's'}</em></article>
             <article class="logistics-stat-card blocked"><span>Linked Endpoints</span><b>${summary.linkedEndpoints}</b><em>${summary.machineConnectorTiles} machine${summary.machineConnectorTiles === 1 ? '' : 's'} | 0 blocked tiles</em></article>
           </div>
           <section class="logistics-section connector-inventory">
@@ -621,26 +681,8 @@ export class HudController {
             ${this.renderConnectionTools(state)}
             <p class="logistics-help">Select a connector here, switch to the World tab, then drag directly between matching hatch endpoints. Drag the same pair again to remove that direct link. Hotkeys: 1 Build, 2 Energy, 3 Items, 4 Fluids.</p>
           </section>
-          <section class="logistics-section network-list item">
-            <div class="panel-title"><span>Item Pipe Networks</span><em>${summary.itemPipeSegments} links</em></div>
-            ${itemPipeRows || '<p class="empty-note">No item pipe networks placed yet. Use the Items overlay to drag between item hatches.</p>'}
-          </section>
-          <section class="logistics-section network-list fluid">
-            <div class="panel-title"><span>Fluid Pipe Networks</span><em>${summary.fluidPipeSegments} links</em></div>
-            ${fluidPipeRows || '<p class="empty-note">No fluid pipe networks placed yet. Use the Fluids overlay to drag between fluid hatches.</p>'}
-          </section>
-          <section class="logistics-section network-detail-list energy">
-            <div class="panel-title"><span>Energy Grid Detail</span><em>${state.powerGrids.length} grid${state.powerGrids.length === 1 ? '' : 's'}</em></div>
-            ${powerGridRows || '<p class="empty-note">No energy grids yet. Add energy hatches and direct LV cable links.</p>'}
-          </section>
-          <section class="logistics-section network-detail-list pipes">
-            <div class="panel-title"><span>Pipe Network Detail</span><em>${summary.pipeNetworkDetails.length} network${summary.pipeNetworkDetails.length === 1 ? '' : 's'}</em></div>
-            ${pipeDetailRows || '<p class="empty-note">No pipe network components yet.</p>'}
-          </section>
-          <section class="logistics-section simulation-scope">
-            <div class="panel-title"><span>Simulation Scope</span><em>global tick</em></div>
-            <p class="logistics-help">${state.placementsCount} placed machine${state.placementsCount === 1 ? '' : 's'} are simulated every tick, even when outside the current camera render window.</p>
-          </section>
+          <div class="logistics-type-tabs">${tabButtons}</div>
+          <div class="logistics-tab-panel" data-scroll-key="logistics-${this.logisticsTab}">${tabContent}</div>
         </section>
       </main>
     `;
@@ -1145,6 +1187,10 @@ function isHatchTypeId(value: string | undefined): value is HatchTypeId {
 
 function isConnectionMode(value: string | undefined): value is ConnectionMode {
   return value === 'none' || value === 'energy' || value === 'item_logistics' || value === 'fluid_logistics';
+}
+
+function isLogisticsTab(value: string | undefined): value is LogisticsTab {
+  return value === 'energy' || value === 'items' || value === 'fluids';
 }
 
 function isHudPage(value: string | undefined): value is HudPage {

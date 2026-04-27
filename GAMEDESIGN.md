@@ -125,17 +125,18 @@ The active engine direction is Phaser 3. The game is fundamentally 2D/isometric 
 - Power is stored in installed energy hatches, not in the air or in machine bodies; there is no global electricity buffer.
 - LV energy input/output hatches store 38400 EU and move 32 EU/t.
 - LV energy cables create direct virtual links between energy hatches; energy grids are built from hatch endpoint graph nodes and battery-buffer ports, not from occupied world tiles or whole machine keys.
-- Energy transfer across direct links is round-robin chunked so one connected input cannot monopolize all available EU before later links get a share.
+- Energy transfer across direct links is round-robin chunked per output hatch, using that output hatch's start-of-pass EU budget, so one connected input cannot monopolize a shared output port and freshly received EU does not immediately relay through another output in the same pass.
 - Energy, item logistics, and fluid logistics connections are created through separate world overlay modes rather than inspector install buttons.
 - In an overlay mode, the player selects a cable or matching pipe from the left panel, then drags from one visible hatch endpoint to a compatible hatch endpoint.
 - Repeating an already-covered direct hatch link in the matching overlay removes that cable or pipe link and returns the item to workshop storage.
 - Returning a machine removes any direct cable or pipe links attached to it and returns those connector items to workshop storage.
 - Overlay hotkeys are 1 for Build, 2 for Energy, 3 for Item Logistics, and 4 for Fluid Logistics.
 - Energy overlays show energy hatches, item logistics overlays show item hatches, and fluid logistics overlays show fluid hatches.
-- The Logistics tab summarizes connector inventory, direct cable/pipe links, linked endpoint counts, current network counts, detailed energy grids, pipe-network components, and the global simulation scope.
+- The Logistics tab summarizes connector inventory, direct cable/pipe links, linked endpoint counts, and then splits detailed Energy, Item, and Fluid network views into scrollable sub-tabs.
 - The QoL tab appears immediately after Logistics and contains optional setup helpers.
 - Auto-install sensible hatches is a QoL setting: newly placed non-fixed-hatch machines consume available hatch items to install role-appropriate hatches such as drill EU input plus item output, pump EU input plus fluid output, and turbine item/fluid inputs plus EU output.
 - Overlay hatch endpoints are drawn closer to their owning machine than the normal hatch wheel so opposing hatches on neighboring machines do not overlap during selection.
+- Machines with sparse fixed hatch layouts use a smaller hatch wheel than full 18-slot machines so four-port buffers do not look like empty large rings.
 - Placed cable and pipe visuals anchor to the corresponding side of the machine footprint, not to the temporary hatch wheel or overlay target positions.
 - Connections are virtual and do not block world tiles from later machine placement.
 - Logistics pipe networks move item/fluid contents between directly linked matching output/input hatches using the selected pipe's medium and rate.
