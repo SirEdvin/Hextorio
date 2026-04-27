@@ -1,10 +1,10 @@
 # Hextorio
 
-Hextorio is now a buildable Three.js + TypeScript project for a hex tile factory automation game inspired by GregTech and AE2.
+Hextorio is now a buildable Phaser 3 + TypeScript project for a hex tile factory automation game inspired by GregTech and AE2.
 
-## Why Three.js
+## Why Phaser 3
 
-The current implementation uses Three.js to keep the original cozy hex-factory design while moving it into a real isometric 3D scene. Hex tiles are low-poly prisms, machines are composed from reusable 3D primitives, and the camera uses an orthographic isometric view to preserve the board-game readability from the design files.
+Phaser 3 is the better fit for Hextorio because the design is fundamentally a 2D/isometric factory simulation: painterly hex tiles, SVG-like machine silhouettes, pointer hit areas, drag/zoom camera controls, placement, selection, and UI-heavy rails. Three.js was useful as an experiment, but the actual game direction matches Phaser's strengths more directly.
 
 ## Quick Start
 
@@ -29,9 +29,10 @@ npm run build
 ## Project Layout
 
 - `index.html` is the Vite app entry.
-- `src/main.ts` boots the Three.js runtime.
+- `src/main.ts` boots Phaser 3.
 - `src/game/data.ts` contains terrain, deposits, machines, hatches, and initial map state.
-- `src/game/three/ThreeGame.ts` owns rendering, camera controls, selection, placement, lighting, and raycasting.
+- `src/game/scenes/GameScene.ts` owns the Phaser scene, camera controls, selection, and placement.
+- `src/game/rendering/worldRenderer.ts` draws hexes, deposits, machine plinths, rigs, and hatch rings.
 - `src/game/systems/factory.ts` runs the first simulation loop.
 - `src/ui/hud.ts` renders the HTML HUD overlay.
 - `Hextorio.html`, `art.jsx`, `stage.jsx`, `rails.jsx`, `styles.css`, and `MACHINE_GUIDELINES.md` remain as design-source references.

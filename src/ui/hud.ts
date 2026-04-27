@@ -65,7 +65,7 @@ export class HudController {
           <span class="tab">Mesh</span>
         </nav>
         <div class="topbar-spacer"></div>
-        <div class="variant-switch"><span class="active">Cozy</span><span>Three.js</span></div>
+        <div class="variant-switch"><span class="active">Cozy</span><span>Phaser 3</span></div>
         <div class="resource-strip">
           <span class="resource"><i class="resource-dot power"></i>Power <b>${Math.round(state.powerStored)} / ${state.powerCapacity}</b><em style="--value:${powerPercent}%"></em></span>
           <span class="resource"><i class="resource-dot heat"></i>Heat <b>62%</b></span>
