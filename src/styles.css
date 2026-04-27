@@ -43,6 +43,7 @@ button { font: inherit; }
 #game {
   position: absolute;
   inset: 44px 320px 28px 232px;
+  z-index: 0;
   background:
     radial-gradient(120% 100% at 30% 25%, #efb083 0%, transparent 58%),
     radial-gradient(80% 80% at 80% 90%, #a95f45 0%, transparent 72%),
@@ -58,6 +59,7 @@ button { font: inherit; }
 #hud {
   position: absolute;
   inset: 0;
+  z-index: 5;
   display: grid;
   grid-template-columns: 232px 1fr 320px;
   grid-template-rows: 44px 1fr 28px;
@@ -241,6 +243,8 @@ button { font: inherit; }
 
 .page-panel {
   pointer-events: auto;
+  position: relative;
+  z-index: 2;
   min-height: 0;
   background: rgba(251, 244, 232, 0.96);
 }

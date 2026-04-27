@@ -1,4 +1,4 @@
-import { BUILDABLE_MACHINE_IDS, BUILD_ITEM_BY_MACHINE_ID, DEPOSITS, EDGES, HATCH_TYPES, MACHINES, TERRAINS, type DepositPlacement, type MachineDef, type MachineId, type MachinePlacement, type ManualRecipeDef, type MapTile, type SlotGrid } from '../game/data';
+import { BUILDABLE_MACHINE_IDS, BUILD_ITEM_BY_MACHINE_ID, DEPOSITS, EDGES, HATCH_TYPES, MACHINES, MATERIAL_BY_NAME, TERRAINS, type DepositPlacement, type MachineDef, type MachineId, type MachinePlacement, type ManualRecipeDef, type MapTile, type SlotGrid } from '../game/data';
 
 interface ManualCraftJobView {
   id: number;
@@ -38,16 +38,23 @@ interface HudCallbacks {
   centerCamera(): void;
   startCraft(recipeId: string): void;
   crankManualGenerator(): void;
+  pageChanged(page: HudPage): void;
 }
 
+export type HudPage = 'world' | 'crafting';
+
 export class HudController {
-  private activePage: 'world' | 'crafting' = 'world';
+  private activePage: HudPage = 'world';
   private lastState?: HudState;
 
   constructor(
     private readonly root: HTMLElement,
     private readonly callbacks: HudCallbacks,
-  ) {}
+  ) {
+    ['pointerdown', 'pointerup', 'click', 'wheel'].forEach((eventName) => {
+      this.root.addEventListener(eventName, (event) => event.stopPropagation());
+    });
+  }
 
   update(state: HudState): void {
     this.lastState = state;
@@ -63,6 +70,7 @@ export class HudController {
         const page = button.dataset.page;
         if (page === 'world' || page === 'crafting') {
           this.activePage = page;
+          this.callbacks.pageChanged(page);
           if (this.lastState) this.update(this.lastState);
         }
       });
@@ -317,6 +325,9 @@ function toCssColor(value: number): string {
 }
 
 function shortItem(item: string): string {
+  const material = MATERIAL_BY_NAME[item];
+  if (material?.short) return material.short;
+
   const words = item.split(' ');
   if (words.length === 1) return item.slice(0, 3).toUpperCase();
   return words.map((word) => word[0]).join('').slice(0, 3).toUpperCase();

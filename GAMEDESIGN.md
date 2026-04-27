@@ -102,12 +102,14 @@ The active engine direction is Phaser 3. The game is fundamentally 2D/isometric 
 - Parallel hatches increase cycles per tick in the current simplified model.
 - Storage and network machines currently affect HUD stats more than actual routing.
 - Current prototype hatches are placeholders and should be replaced by the craft/install hatch model.
+- Manual and machine recipes are loaded from JSON data files, not hard-coded in simulation code.
 
 ## Resource And Recipe Direction
 
 - Surface deposits exist for ores and crystals.
-- Current deposits include iron, copper, gold, nickel, tin, zinc, aluminum, salt, quartz, diamond, and apatite.
+- Current deposits include iron, copper, gold, nickel, tin, zinc, aluminum, salt, quartz, diamond, apatite, and oil.
 - Deposits are infinite.
+- Material/item definitions are loaded from JSON and should be the source of truth for item names, short labels, categories, tiers, and tags.
 - Deposit richness can still affect mining speed, yield, purity, or automation throughput, but deposits should not run out.
 - Materials should follow a GregTech-like part taxonomy.
 - Metals can have part forms such as ingot, plate, rod, long rod, screw, bolt, wire, fine wire, foil, dust, and other later forms as needed.
@@ -156,6 +158,8 @@ These are initial working recipes for the first objective. They can be rebalance
 ## World Generation Direction
 
 - The game should include tutorial guidance, but the map itself should be procedurally generated.
+- The prototype world is currently a deterministic 500x500 generated hex map.
+- Rendering uses viewport culling so the full world can be large without drawing every tile at once.
 - Procedural generation must guarantee the starting area contains water, iron, copper, tin, quartz, and oil.
 - Sand does not need to be guaranteed for the first objective.
 - Starting resources should be close enough to bootstrap manually without excessive walking/camera movement.
@@ -215,12 +219,15 @@ These are initial working recipes for the first objective. They can be rebalance
 - Right rail shows selection details, hatches, recipe data, and adjacency notes.
 - Bottom statusbar shows selected tile, running state, tick, and short contextual help.
 - Future modal/config UI should edit installed edge hatches spatially and clearly show edge direction.
+- Non-world HUD pages disable Phaser world input so UI clicks cannot select world tiles underneath.
 
 ## Current Technical State
 
 - Active app is Vite + TypeScript + Phaser 3.
-- `src/game/data.ts` contains terrain, deposits, machines, prototype hatches, map, placements, and current placeholder slot defaults.
-- `src/game/scenes/GameScene.ts` owns camera controls, selection, placement, and Phaser scene lifecycle.
+- `src/game/data.ts` contains terrain, deposits, machines, prototype hatches, content imports, placements, and current placeholder slot defaults.
+- `src/game/content/*.json` contains data-driven material and recipe definitions.
+- `src/game/worldGenerator.ts` builds the deterministic 500x500 generated world.
+- `src/game/scenes/GameScene.ts` owns camera controls, selection, placement, viewport culling, and Phaser scene lifecycle.
 - `src/game/rendering/worldRenderer.ts` draws the current 2D/isometric world.
 - `src/game/systems/factory.ts` runs the simplified factory simulation.
 - `src/ui/hud.ts` renders the HTML HUD overlay.

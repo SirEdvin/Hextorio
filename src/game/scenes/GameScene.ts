@@ -1,15 +1,16 @@
 import Phaser from 'phaser';
 import {
   BUILD_ITEM_BY_MACHINE_ID,
-  DEPOSIT_PLACEMENTS,
+  DEPOSIT_BY_KEY,
   DEPOSITS,
   INITIAL_PLACEMENTS,
   MANUAL_RECIPES,
   MACHINES,
-  MAP_TILES,
+  MAP_TILE_BY_KEY,
   resolveTier,
   slotsForMachine,
   TERRAINS,
+  WORLD,
   type MachineId,
   type MachinePlacement,
   type MapTile,
@@ -18,7 +19,7 @@ import {
 import { FactorySimulation } from '../systems/factory';
 import { hexKey, hexToPixel, isoProject } from '../hex';
 import { drawDeposit, drawHexSelection, drawHexTile, drawMachine, WORLD_HEX_SIZE, WORLD_TILT } from '../rendering/worldRenderer';
-import { HudController } from '../../ui/hud';
+import { HudController, type HudPage } from '../../ui/hud';
 
 interface PositionedTile extends MapTile {
   x: number;
@@ -33,6 +34,7 @@ export class GameScene extends Phaser.Scene {
   private slotsByKey = new Map<string, SlotGrid>();
   private selectedKey: string | null = '0,0';
   private buildMachineId: MachineId | null = null;
+  private hudPage: HudPage = 'world';
   private lastMessage = 'Click a machine or choose one from Build.';
   private pointerDownAt: Phaser.Math.Vector2 | null = null;
   private cameraScrollAt: Phaser.Math.Vector2 | null = null;
@@ -55,12 +57,14 @@ export class GameScene extends Phaser.Scene {
       centerCamera: () => this.centerCamera(),
       startCraft: (recipeId) => this.startManualCraft(recipeId),
       crankManualGenerator: () => this.crankManualGenerator(),
+      pageChanged: (page) => this.setHudPage(page),
     });
 
     this.input.mouse?.disableContextMenu();
     this.setupCameraControls();
-    this.renderWorld();
+    this.setCameraBounds();
     this.centerCamera(false);
+    this.renderWorld();
     this.publishHudState();
 
     this.time.addEvent({
@@ -80,7 +84,6 @@ export class GameScene extends Phaser.Scene {
 
     const positionedTiles = this.getPositionedTiles();
     const placementByKey = new Map(this.placements.map((placement) => [hexKey(placement), placement]));
-    const depositByKey = new Map(DEPOSIT_PLACEMENTS.map((deposit) => [hexKey(deposit), deposit]));
     const sortedTiles = [...positionedTiles].sort((a, b) => a.y - b.y || a.r - b.r);
 
     const ground = this.add.graphics();
@@ -101,7 +104,7 @@ export class GameScene extends Phaser.Scene {
     const deposits = this.add.graphics();
     sortedTiles.forEach((tile) => {
       const key = hexKey(tile);
-      const deposit = depositByKey.get(key);
+      const deposit = DEPOSIT_BY_KEY.get(key);
       if (!deposit || placementByKey.has(key)) return;
       drawDeposit(deposits, tile.x, tile.y, deposit);
     });
@@ -125,15 +128,14 @@ export class GameScene extends Phaser.Scene {
       zone.on('pointerup', (pointer: Phaser.Input.Pointer) => this.handleTilePointerUp(key, pointer));
       this.worldLayer?.add(zone);
     });
-
-    this.setCameraBounds(positionedTiles);
   }
 
   private handleTilePointerUp(key: string, pointer: Phaser.Input.Pointer): void {
+    if (this.hudPage !== 'world') return;
     if (this.wasDragged(pointer)) return;
 
     const existingPlacement = this.placements.find((placement) => hexKey(placement) === key);
-    const deposit = DEPOSIT_PLACEMENTS.find((candidate) => hexKey(candidate) === key);
+    const deposit = DEPOSIT_BY_KEY.get(key);
 
     if (this.buildMachineId) {
       if (existingPlacement) {
@@ -144,7 +146,7 @@ export class GameScene extends Phaser.Scene {
         return;
       }
 
-      const tile = MAP_TILES.find((candidate) => hexKey(candidate) === key);
+      const tile = MAP_TILE_BY_KEY.get(key);
       if (!tile) return;
 
       const buildItem = BUILD_ITEM_BY_MACHINE_ID[this.buildMachineId];
@@ -226,6 +228,7 @@ export class GameScene extends Phaser.Scene {
 
     this.input.on('wheel', (_pointer: Phaser.Input.Pointer, _objects: Phaser.GameObjects.GameObject[], _dx: number, dy: number) => {
       camera.setZoom(Phaser.Math.Clamp(camera.zoom - dy * 0.001, 0.65, 1.65));
+      this.renderWorld();
     });
 
     this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
@@ -240,6 +243,7 @@ export class GameScene extends Phaser.Scene {
       if (Math.abs(dx) + Math.abs(dy) < 5) return;
       camera.scrollX = this.cameraScrollAt.x - dx / camera.zoom;
       camera.scrollY = this.cameraScrollAt.y - dy / camera.zoom;
+      this.renderWorld();
     });
 
     this.input.on('pointerup', () => {
@@ -261,21 +265,28 @@ export class GameScene extends Phaser.Scene {
     if (!animated) {
       camera.centerOn(0, 0);
       camera.setZoom(1);
+      this.renderWorld();
       return;
     }
 
     camera.pan(0, 0, 250, 'Sine.easeInOut');
     camera.zoomTo(1, 250, 'Sine.easeInOut');
+    this.time.delayedCall(260, () => this.renderWorld());
     this.lastMessage = 'Camera centered.';
     this.publishHudState();
+  }
+
+  private setHudPage(page: HudPage): void {
+    this.hudPage = page;
+    this.input.enabled = page === 'world';
   }
 
   private publishHudState(): void {
     if (!this.hud) return;
 
     const selectedPlacement = this.selectedKey ? this.placements.find((placement) => hexKey(placement) === this.selectedKey) : undefined;
-    const selectedTile = this.selectedKey ? MAP_TILES.find((tile) => hexKey(tile) === this.selectedKey) : undefined;
-    const selectedDeposit = this.selectedKey ? DEPOSIT_PLACEMENTS.find((deposit) => hexKey(deposit) === this.selectedKey) : undefined;
+    const selectedTile = this.selectedKey ? MAP_TILE_BY_KEY.get(this.selectedKey) : undefined;
+    const selectedDeposit = this.selectedKey ? DEPOSIT_BY_KEY.get(this.selectedKey) : undefined;
     const snapshot = this.simulation.getSnapshot(this.placements);
 
     this.hud.update({
@@ -298,16 +309,52 @@ export class GameScene extends Phaser.Scene {
   }
 
   private getPositionedTiles(): PositionedTile[] {
-    return MAP_TILES.map((tile) => {
-      const pixel = hexToPixel(tile.q, tile.r, WORLD_HEX_SIZE);
-      const projected = isoProject(pixel.x, pixel.y, WORLD_TILT);
-      return { ...tile, x: projected.x, y: projected.y };
-    });
+    const camera = this.cameras.main;
+    const view = camera.worldView;
+    const pad = 900 / Math.max(0.65, camera.zoom);
+    const corners = [
+      { x: view.left - pad, y: view.top - pad },
+      { x: view.right + pad, y: view.top - pad },
+      { x: view.left - pad, y: view.bottom + pad },
+      { x: view.right + pad, y: view.bottom + pad },
+    ].map((point) => this.worldToAxial(point.x, point.y));
+    const minQ = Math.max(WORLD.minQ, Math.floor(Math.min(...corners.map((point) => point.q))) - 4);
+    const maxQ = Math.min(WORLD.maxQ, Math.ceil(Math.max(...corners.map((point) => point.q))) + 4);
+    const minR = Math.max(WORLD.minR, Math.floor(Math.min(...corners.map((point) => point.r))) - 4);
+    const maxR = Math.min(WORLD.maxR, Math.ceil(Math.max(...corners.map((point) => point.r))) + 4);
+    const tiles: PositionedTile[] = [];
+
+    for (let q = minQ; q <= maxQ; q += 1) {
+      for (let r = minR; r <= maxR; r += 1) {
+        const tile = MAP_TILE_BY_KEY.get(`${q},${r}`);
+        if (tile) tiles.push(this.positionTile(tile));
+      }
+    }
+
+    return tiles;
   }
 
-  private setCameraBounds(tiles: PositionedTile[]): void {
-    const xs = tiles.map((tile) => tile.x);
-    const ys = tiles.map((tile) => tile.y);
+  private positionTile(tile: MapTile): PositionedTile {
+    const pixel = hexToPixel(tile.q, tile.r, WORLD_HEX_SIZE);
+    const projected = isoProject(pixel.x, pixel.y, WORLD_TILT);
+    return { ...tile, x: projected.x, y: projected.y };
+  }
+
+  private worldToAxial(x: number, y: number): { q: number; r: number } {
+    const q = x / (WORLD_HEX_SIZE * 1.5);
+    const r = y / (WORLD_HEX_SIZE * Math.sqrt(3) * WORLD_TILT) - q / 2;
+    return { q, r };
+  }
+
+  private setCameraBounds(): void {
+    const corners = [
+      this.positionTile({ q: WORLD.minQ, r: WORLD.minR, terrain: 'baked' }),
+      this.positionTile({ q: WORLD.minQ, r: WORLD.maxR, terrain: 'baked' }),
+      this.positionTile({ q: WORLD.maxQ, r: WORLD.minR, terrain: 'baked' }),
+      this.positionTile({ q: WORLD.maxQ, r: WORLD.maxR, terrain: 'baked' }),
+    ];
+    const xs = corners.map((tile) => tile.x);
+    const ys = corners.map((tile) => tile.y);
     const minX = Math.min(...xs) - 420;
     const maxX = Math.max(...xs) + 420;
     const minY = Math.min(...ys) - 320;

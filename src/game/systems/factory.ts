@@ -1,11 +1,5 @@
-import { countHatches, type Inventory, MANUAL_RECIPES, type MachineId, type MachinePlacement, MACHINES, resolveTier, type SlotGrid } from '../data';
+import { countHatches, type Inventory, MACHINE_RECIPES, MANUAL_RECIPES, type MachineId, type MachinePlacement, MACHINES, resolveTier, type SlotGrid } from '../data';
 import { hexKey } from '../hex';
-
-interface Recipe {
-  inputs?: Inventory;
-  outputs?: Inventory;
-  message: string;
-}
 
 export interface ManualCraftJob {
   id: number;
@@ -34,23 +28,8 @@ export interface FactoryStepResult {
   running: number;
 }
 
-const RECIPES: Partial<Record<MachineId, Recipe>> = {
-  drill: { outputs: { 'Iron Ore': 2 }, message: 'Drill mined iron ore.' },
-  excavator: { outputs: { 'Mixed Ore': 3 }, message: 'Excavator stripped mixed ore.' },
-  pump: { outputs: { Water: 2 }, message: 'Pump filled water buffers.' },
-  macerator: { inputs: { 'Iron Ore': 1 }, outputs: { 'Iron Dust': 2 }, message: 'Macerator doubled ore yield.' },
-  orewasher: { inputs: { 'Mixed Ore': 1, Water: 1 }, outputs: { 'Clean Ore': 2 }, message: 'Ore washer cleaned mixed ore.' },
-  smelter: { inputs: { 'Iron Dust': 1, Coal: 1 }, outputs: { 'Iron Ingot': 1, Slag: 1 }, message: 'Arc smelter produced ingots.' },
-  rolling: { inputs: { 'Iron Ingot': 1 }, outputs: { Plate: 2 }, message: 'Rolling mill pressed plates.' },
-  bender: { inputs: { 'Iron Ingot': 1 }, outputs: { Plate: 1 }, message: 'Bender formed a plate.' },
-  assembler: { inputs: { Plate: 2, 'Copper Wire': 1 }, outputs: { Circuit: 1 }, message: 'Assembler completed a circuit.' },
-  centrifuge: { inputs: { 'Crude Oil': 1 }, outputs: { Diesel: 1, Tar: 1 }, message: 'Centrifuge split crude oil.' },
-  reactor: { inputs: { Water: 1, Sulfur: 1 }, outputs: { Acid: 1 }, message: 'Chem reactor mixed acid.' },
-  storage: { outputs: {}, message: 'Storage indexed inventory.' },
-  controller: { outputs: {}, message: 'Mesh controller routed channels.' },
-  netctrl: { outputs: {}, message: 'Storage controller rebuilt indexes.' },
-  netcap: { outputs: {}, message: 'Capacity expander added channels.' },
-};
+const RECIPE_BY_MACHINE = new Map<MachineId, (typeof MACHINE_RECIPES)[number]>();
+MACHINE_RECIPES.forEach((recipe) => RECIPE_BY_MACHINE.set(recipe.machineId, recipe));
 
 export class FactorySimulation {
   private tick = 0;
@@ -168,7 +147,7 @@ export class FactorySimulation {
 
   private runMachine(placement: MachinePlacement, slots: SlotGrid | undefined): string | null {
     const machine = MACHINES[placement.machineId];
-    const recipe = RECIPES[placement.machineId];
+    const recipe = RECIPE_BY_MACHINE.get(placement.machineId);
     if (!recipe) return null;
 
     const tier = resolveTier(slots);

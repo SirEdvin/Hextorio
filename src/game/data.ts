@@ -1,4 +1,8 @@
 import type { AxialCoord } from './hex';
+import manualRecipeData from './content/manualRecipes.json';
+import machineRecipeData from './content/machineRecipes.json';
+import materialData from './content/materials.json';
+import { createWorld } from './worldGenerator';
 
 export type MachineFamily = 'extraction' | 'processing' | 'fluid' | 'network' | 'logistics' | 'power';
 export type TerrainId = 'grass' | 'dirt' | 'sand' | 'rock' | 'water' | 'shore' | 'baked';
@@ -65,16 +69,40 @@ export interface MachinePlacement extends AxialCoord {
 
 export type SlotGrid = Record<EdgeId, HatchTypeId[]>;
 export type Inventory = Record<string, number>;
+export type RecipeCategory = 'Material' | 'Component' | 'Machine' | 'Logistics' | 'Objective';
+
+export interface MaterialDef {
+  id: string;
+  name: string;
+  short: string;
+  type: string;
+  tier: number;
+  base?: string;
+  tags?: string[];
+}
 
 export interface ManualRecipeDef {
   id: string;
   name: string;
   tier: 0;
   seconds: number;
-  category: 'Material' | 'Component' | 'Machine' | 'Logistics' | 'Objective';
+  category: RecipeCategory;
   inputs: Inventory;
   outputs: Inventory;
 }
+
+export interface MachineRecipeDef {
+  id: string;
+  machineId: MachineId;
+  inputs?: Inventory;
+  outputs?: Inventory;
+  message: string;
+}
+
+export const MATERIALS = materialData as unknown as MaterialDef[];
+export const MATERIAL_BY_NAME = Object.fromEntries(MATERIALS.map((material) => [material.name, material])) as Record<string, MaterialDef>;
+export const MANUAL_RECIPES = manualRecipeData as unknown as ManualRecipeDef[];
+export const MACHINE_RECIPES = machineRecipeData as unknown as MachineRecipeDef[];
 
 export const EDGES: { id: EdgeId; label: string; angle: number }[] = [
   { id: 'N', label: 'North', angle: 0 },
@@ -159,20 +187,11 @@ export const DEPOSITS: Record<DepositId, DepositDef> = {
   oil: { id: 'oil', name: 'Oil Seep', kind: 'fluid', color: 0x2c2119, vein: 0x17120e, spec: 0x6f5a31, item: 'Oil' },
 };
 
-export const DEPOSIT_PLACEMENTS: DepositPlacement[] = [
-  { q: -2, r: 2, depositId: 'iron', richness: 3 },
-  { q: -3, r: 2, depositId: 'copper', richness: 2 },
-  { q: -4, r: 3, depositId: 'gold', richness: 1 },
-  { q: -3, r: 3, depositId: 'nickel', richness: 2 },
-  { q: -1, r: 2, depositId: 'tin', richness: 2 },
-  { q: -4, r: 4, depositId: 'zinc', richness: 1 },
-  { q: -2, r: -1, depositId: 'aluminum', richness: 2 },
-  { q: 1, r: 2, depositId: 'salt', richness: 3 },
-  { q: 2, r: 1, depositId: 'quartz', richness: 2 },
-  { q: -4, r: 2, depositId: 'diamond', richness: 1 },
-  { q: 0, r: 3, depositId: 'apatite', richness: 2 },
-  { q: 2, r: -1, depositId: 'oil', richness: 2 },
-];
+export const WORLD = createWorld({ width: 500, height: 500, seed: 'hextorio-alpha' });
+export const MAP_TILES = WORLD.tiles;
+export const MAP_TILE_BY_KEY = WORLD.tileByKey;
+export const DEPOSIT_PLACEMENTS = WORLD.deposits;
+export const DEPOSIT_BY_KEY = WORLD.depositByKey;
 
 export const INITIAL_PLACEMENTS: MachinePlacement[] = [];
 
@@ -201,38 +220,6 @@ export const BUILD_ITEM_BY_MACHINE_ID: Partial<Record<MachineId, string>> = {
   centrifuge: 'Basic Centrifuge',
   solidifier: 'Basic Solidifier',
 };
-
-export const MANUAL_RECIPES: ManualRecipeDef[] = [
-  { id: 'iron_ingot', name: 'Smelt Iron Ingot', tier: 0, seconds: 4, category: 'Material', inputs: { 'Iron Ore': 1 }, outputs: { 'Iron Ingot': 1 } },
-  { id: 'copper_ingot', name: 'Smelt Copper Ingot', tier: 0, seconds: 4, category: 'Material', inputs: { 'Copper Ore': 1 }, outputs: { 'Copper Ingot': 1 } },
-  { id: 'tin_ingot', name: 'Smelt Tin Ingot', tier: 0, seconds: 4, category: 'Material', inputs: { 'Tin Ore': 1 }, outputs: { 'Tin Ingot': 1 } },
-  { id: 'bronze_ingot', name: 'Alloy Bronze Ingots', tier: 0, seconds: 8, category: 'Material', inputs: { 'Copper Ingot': 3, 'Tin Ingot': 1 }, outputs: { 'Bronze Ingot': 4 } },
-  { id: 'iron_plate', name: 'Hammer Iron Plate', tier: 0, seconds: 5, category: 'Material', inputs: { 'Iron Ingot': 1 }, outputs: { 'Iron Plate': 1 } },
-  { id: 'copper_plate', name: 'Hammer Copper Plate', tier: 0, seconds: 5, category: 'Material', inputs: { 'Copper Ingot': 1 }, outputs: { 'Copper Plate': 1 } },
-  { id: 'tin_plate', name: 'Hammer Tin Plate', tier: 0, seconds: 5, category: 'Material', inputs: { 'Tin Ingot': 1 }, outputs: { 'Tin Plate': 1 } },
-  { id: 'bronze_plate', name: 'Hammer Bronze Plate', tier: 0, seconds: 5, category: 'Material', inputs: { 'Bronze Ingot': 1 }, outputs: { 'Bronze Plate': 1 } },
-  { id: 'iron_rod', name: 'File Iron Rod', tier: 0, seconds: 4, category: 'Component', inputs: { 'Iron Ingot': 1 }, outputs: { 'Iron Rod': 2 } },
-  { id: 'copper_rod', name: 'File Copper Rod', tier: 0, seconds: 4, category: 'Component', inputs: { 'Copper Ingot': 1 }, outputs: { 'Copper Rod': 2 } },
-  { id: 'tin_rod', name: 'File Tin Rod', tier: 0, seconds: 4, category: 'Component', inputs: { 'Tin Ingot': 1 }, outputs: { 'Tin Rod': 2 } },
-  { id: 'iron_screw', name: 'Cut Iron Screws', tier: 0, seconds: 3, category: 'Component', inputs: { 'Iron Rod': 1 }, outputs: { 'Iron Screw': 4 } },
-  { id: 'tin_screw', name: 'Cut Tin Screws', tier: 0, seconds: 3, category: 'Component', inputs: { 'Tin Rod': 1 }, outputs: { 'Tin Screw': 4 } },
-  { id: 'copper_wire', name: 'Draw Copper Wire', tier: 0, seconds: 5, category: 'Component', inputs: { 'Copper Plate': 1 }, outputs: { 'Copper Wire': 2 } },
-  { id: 'copper_pipe', name: 'Bend Copper Pipe', tier: 0, seconds: 5, category: 'Component', inputs: { 'Copper Plate': 2 }, outputs: { 'Copper Pipe': 1 } },
-  { id: 'tin_rotor', name: 'Assemble Tin Rotor', tier: 0, seconds: 8, category: 'Component', inputs: { 'Tin Plate': 2, 'Tin Rod': 1, 'Tin Screw': 1 }, outputs: { 'Tin Rotor': 1 } },
-  { id: 'polished_quartz', name: 'Polish Quartz', tier: 0, seconds: 6, category: 'Component', inputs: { Quartz: 1 }, outputs: { 'Polished Quartz': 1 } },
-  { id: 'manual_generator', name: 'Craft Manual Generator', tier: 0, seconds: 10, category: 'Machine', inputs: { 'Iron Plate': 4, 'Copper Rod': 2, 'Copper Wire': 1, 'Polished Quartz': 1 }, outputs: { 'Manual Generator': 1 } },
-  { id: 'basic_miner', name: 'Craft Basic Miner', tier: 0, seconds: 12, category: 'Machine', inputs: { 'Iron Plate': 5, 'Copper Rod': 3, Quartz: 1 }, outputs: { 'Basic Miner': 1 } },
-  { id: 'basic_pump', name: 'Craft Basic Pump', tier: 0, seconds: 12, category: 'Machine', inputs: { 'Iron Plate': 4, 'Copper Rod': 2, 'Tin Rotor': 1, 'Copper Pipe': 1 }, outputs: { 'Basic Pump': 1 } },
-  { id: 'steam_turbine', name: 'Craft Steam Turbine', tier: 0, seconds: 12, category: 'Machine', inputs: { 'Iron Plate': 6, 'Copper Rod': 2, 'Tin Rotor': 1, 'Copper Wire': 2 }, outputs: { 'Steam Turbine': 1 } },
-  { id: 'basic_smelter', name: 'Craft Basic Smelter', tier: 0, seconds: 12, category: 'Machine', inputs: { 'Iron Plate': 8, 'Copper Wire': 1, 'Polished Quartz': 1 }, outputs: { 'Basic Smelter': 1 } },
-  { id: 'bending_machine', name: 'Craft Bending Machine', tier: 0, seconds: 12, category: 'Machine', inputs: { 'Iron Plate': 6, 'Copper Rod': 2, 'Iron Screw': 2, 'Polished Quartz': 1 }, outputs: { 'Bending Machine': 1 } },
-  { id: 'basic_distiller', name: 'Craft Basic Distiller', tier: 0, seconds: 12, category: 'Machine', inputs: { 'Iron Plate': 6, 'Copper Pipe': 2, 'Polished Quartz': 1 }, outputs: { 'Basic Distiller': 1 } },
-  { id: 'basic_centrifuge', name: 'Craft Basic Centrifuge', tier: 0, seconds: 12, category: 'Machine', inputs: { 'Iron Plate': 6, 'Copper Rod': 2, 'Tin Rotor': 1, 'Polished Quartz': 1 }, outputs: { 'Basic Centrifuge': 1 } },
-  { id: 'basic_solidifier', name: 'Craft Basic Solidifier', tier: 0, seconds: 12, category: 'Machine', inputs: { 'Iron Plate': 5, 'Tin Plate': 2, 'Copper Pipe': 1, 'Polished Quartz': 1 }, outputs: { 'Basic Solidifier': 1 } },
-  { id: 'item_pipe_kit', name: 'Craft Item Pipe Kit', tier: 0, seconds: 6, category: 'Logistics', inputs: { 'Tin Plate': 2, 'Tin Rod': 1 }, outputs: { 'Item Pipe Kit': 1 } },
-  { id: 'fluid_pipe_kit', name: 'Craft Fluid Pipe Kit', tier: 0, seconds: 6, category: 'Logistics', inputs: { 'Copper Plate': 2, 'Copper Pipe': 1 }, outputs: { 'Fluid Pipe Kit': 1 } },
-  { id: 'low_circuit', name: 'Assemble Low-Level Circuit', tier: 0, seconds: 15, category: 'Objective', inputs: { 'Bronze Plate': 3, 'Polished Quartz': 1, 'Rubber Sheet': 1 }, outputs: { 'Low-Level Circuit': 1 } },
-];
 
 const GENERIC_POWERED_SLOTS: SlotGrid = {
   N: ['item_in', 'empty', 'energy_in'],
@@ -374,35 +361,3 @@ export function resolveTier(slots: SlotGrid | undefined): number {
 
   return maxTier;
 }
-
-function buildMap(): MapTile[] {
-  const tiles: AxialCoord[] = [];
-
-  for (let q = -4; q <= 4; q += 1) {
-    for (let r = -4; r <= 4; r += 1) {
-      if (Math.abs(q + r) <= 4) tiles.push({ q, r });
-    }
-  }
-
-  const terrainByKey = new Map<string, TerrainId>();
-  tiles.forEach((tile) => terrainByKey.set(`${tile.q},${tile.r}`, 'baked'));
-
-  setTerrain(terrainByKey, ['3,-2', '3,-3', '2,-3', '3,-1', '4,-3', '4,-2'], 'water');
-  setTerrain(terrainByKey, ['2,-2', '2,-1', '1,-2', '3,0', '4,-1'], 'shore');
-  setTerrain(terrainByKey, ['1,2', '2,1', '3,0', '3,1', '2,2', '1,3', '-1,3', '0,3'], 'sand', 'baked');
-  setTerrain(terrainByKey, ['-1,0', '-2,0', '-2,1', '-1,1', '-3,1', '-3,2', '-1,-1', '0,-1', '-2,-1'], 'grass');
-  setTerrain(terrainByKey, ['0,0', '1,-1', '-1,2', '-2,2', '0,1'], 'dirt');
-  setTerrain(terrainByKey, ['-4,2', '-3,3', '-4,3', '-4,4', '-3,4'], 'rock');
-
-  return tiles.map((tile) => ({ ...tile, terrain: terrainByKey.get(`${tile.q},${tile.r}`) ?? 'baked' }));
-}
-
-function setTerrain(map: Map<string, TerrainId>, keys: string[], terrain: TerrainId, onlyIf?: TerrainId): void {
-  keys.forEach((key) => {
-    if (!map.has(key)) return;
-    if (onlyIf && map.get(key) !== onlyIf) return;
-    map.set(key, terrain);
-  });
-}
-
-export const MAP_TILES: MapTile[] = buildMap();
