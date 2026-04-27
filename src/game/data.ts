@@ -166,7 +166,7 @@ export const TERRAINS: Record<TerrainId, TerrainDef> = {
   grass: { id: 'grass', name: 'Grass', base: 0x7faf63, edge: 0x5f884e, accent: 0xa5cb78 },
   dirt: { id: 'dirt', name: 'Dirt', base: 0xaa8056, edge: 0x7c5c44, accent: 0xbe9368 },
   sand: { id: 'sand', name: 'Sand', base: 0xd6c17f, edge: 0xae995f, accent: 0xe7d6a4 },
-  rock: { id: 'rock', name: 'Rock', base: 0x777a82, edge: 0x565960, accent: 0x989aa2 },
+  rock: { id: 'rock', name: 'Stone', base: 0x777a82, edge: 0x565960, accent: 0x989aa2 },
   water: { id: 'water', name: 'Water', base: 0x4c91b8, edge: 0x356783, accent: 0x91cee8 },
   shore: { id: 'shore', name: 'Shore', base: 0xcdbb86, edge: 0xa38f63, accent: 0xe2d2a2 },
   baked: { id: 'baked', name: 'Baked Clay', base: 0xbd8057, edge: 0x8b5a43, accent: 0xd19870 },

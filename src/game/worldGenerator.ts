@@ -120,23 +120,31 @@ export function createWorld({ width, height, seed }: WorldOptions): GeneratedWor
 
 function terrainFor(q: number, r: number, seed: number): TerrainId {
   const elevation = layeredNoise(q, r, seed + 11);
-  const moisture = layeredNoise(q, r, seed + 23);
-  const heat = layeredNoise(q, r, seed + 37);
+  const moisture = layeredNoise(q + 107, r - 61, seed + 23);
+  const heat = layeredNoise(q - 73, r + 83, seed + 37);
+  const stone = stoneNoise(q + 31, r - 47, seed + 53);
+  const detail = valueNoise(q + r * 0.21, r - q * 0.17, 0.28, seed + 67);
 
   if (elevation < 0.24) return 'water';
-  if (elevation < 0.31) return 'shore';
-  if (elevation > 0.78) return 'rock';
-  if (heat > 0.63 && moisture < 0.52) return 'sand';
-  if (moisture > 0.58) return 'grass';
-  if (elevation > 0.52) return 'dirt';
-  return 'baked';
+  if (elevation < 0.33) return 'shore';
+  if (stone > 0.72 || (elevation > 0.69 && moisture < 0.72)) return 'rock';
+  if (heat > 0.58 && moisture < 0.55) return 'sand';
+  if (moisture > 0.55 || detail > 0.78) return 'grass';
+  if (heat > 0.56 && elevation > 0.42) return 'baked';
+  return 'dirt';
 }
 
 function randomDeposit(q: number, r: number, terrain: TerrainId, seed: number): DepositPlacement | null {
   if (terrain === 'water') return null;
 
   const chance = random2(q, r, seed + 101);
-  const threshold = terrain === 'rock' ? 0.012 : terrain === 'sand' ? 0.006 : 0.004;
+  const threshold = terrain === 'rock'
+    ? 0.032
+    : terrain === 'sand'
+      ? 0.024
+      : terrain === 'shore'
+        ? 0.02
+        : 0.018;
   if (chance > threshold) return null;
 
   const roll = random2(q, r, seed + 211);
@@ -164,7 +172,19 @@ function pickOre(roll: number): DepositId {
 }
 
 function layeredNoise(q: number, r: number, seed: number): number {
-  return valueNoise(q, r, 0.025, seed) * 0.58 + valueNoise(q, r, 0.07, seed + 1) * 0.28 + valueNoise(q, r, 0.16, seed + 2) * 0.14;
+  const x = q + r * 0.37;
+  const y = r - q * 0.23;
+  return valueNoise(x, y, 0.045, seed) * 0.46
+    + valueNoise(x, y, 0.105, seed + 1) * 0.34
+    + valueNoise(x, y, 0.23, seed + 2) * 0.2;
+}
+
+function stoneNoise(q: number, r: number, seed: number): number {
+  const x = q - r * 0.29;
+  const y = r + q * 0.31;
+  return valueNoise(x, y, 0.055, seed) * 0.5
+    + valueNoise(x, y, 0.14, seed + 1) * 0.32
+    + valueNoise(x, y, 0.31, seed + 2) * 0.18;
 }
 
 function valueNoise(q: number, r: number, scale: number, seed: number): number {

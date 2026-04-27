@@ -164,6 +164,9 @@ These are initial working recipes for the first objective. They can be rebalance
 - Dynamic overlays such as deposits, machines, and selected-tile outlines stay separate from terrain chunks.
 - World tile clicks are resolved from pointer coordinates instead of per-tile interactive hit zones for performance.
 - The immediate starting biome around the origin should be grass.
+- Generated biomes should form medium/small natural patches rather than continent-sized bands.
+- Stone terrain should be common enough to visibly support ore-rich mining areas.
+- Deposits should be frequent enough that scanning nearby terrain reveals options without flooding every tile.
 - Procedural generation must guarantee the starting area contains water, iron, copper, tin, quartz, and oil.
 - Sand does not need to be guaranteed for the first objective.
 - Starting resources should be close enough to bootstrap manually without excessive walking/camera movement.
