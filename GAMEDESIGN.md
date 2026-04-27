@@ -125,9 +125,11 @@ The active engine direction is Phaser 3. The game is fundamentally 2D/isometric 
 - Power is stored in installed energy hatches, not in the air or in machine bodies; there is no global electricity buffer.
 - LV energy input/output hatches store 38400 EU and move 32 EU/t.
 - LV energy cables create direct virtual links between energy hatches; energy grids are built from linked hatches and battery buffers, not from occupied world tiles.
+- Energy transfer across direct links is round-robin chunked so one connected input cannot monopolize all available EU before later links get a share.
 - Energy, item logistics, and fluid logistics connections are created through separate world overlay modes rather than inspector install buttons.
 - In an overlay mode, the player selects a cable or matching pipe from the left panel, then drags from one visible hatch endpoint to a compatible hatch endpoint.
 - Repeating an already-covered direct hatch link in the matching overlay removes that cable or pipe link and returns the item to workshop storage.
+- Returning a machine removes any direct cable or pipe links attached to it and returns those connector items to workshop storage.
 - Overlay hotkeys are 1 for Build, 2 for Energy, 3 for Item Logistics, and 4 for Fluid Logistics.
 - Energy overlays show energy hatches, item logistics overlays show item hatches, and fluid logistics overlays show fluid hatches.
 - The Logistics tab summarizes connector inventory, direct cable/pipe links, linked machine counts, and current network counts.
@@ -138,6 +140,7 @@ The active engine direction is Phaser 3. The game is fundamentally 2D/isometric 
 - Connections are virtual and do not block world tiles from later machine placement.
 - Logistics pipe networks move item/fluid contents between directly linked matching output/input hatches using the selected pipe's medium and rate.
 - Pipe drawing includes moving item/fluid pulses only for actual transferred contents, moving from the output machine toward the input machine along that pipe network.
+- Active steam turbines show a smokestack/pipe animation so running power generation is visually obvious.
 - The power HUD treats disconnected cable groups and uncabled machine hatches as separate local power grids instead of merging all EU hatches into one global number.
 - Machine outputs stay inside installed output hatches unless a logistics route or manual collection moves them.
 - The rotary drill requires an energy input hatch and an item output hatch; it drains 8 EU/t from input hatches and stores mined output in item output hatches.

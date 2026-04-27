@@ -466,8 +466,28 @@ function drawMachineRig(graphics: Phaser.GameObjects.Graphics, x: number, y: num
       graphics.lineBetween(x - 28, base + 14, x - 20, base + 14);
       break;
     case 'turbine':
+      if (active) {
+        graphics.fillStyle(COLORS.power, 0.12 + pulse * 0.12);
+        graphics.fillEllipse(x, base + 8, 62 + pulse * 6, 24 + pulse * 4);
+      }
       graphics.fillStyle(COLORS.slate2, 1);
       graphics.fillRoundedRect(x - 28, base + 6, 56, 18, 4);
+      graphics.fillStyle(COLORS.slate3, 1);
+      graphics.fillRoundedRect(x - 26, base - 6, 9, 16, 2);
+      graphics.fillStyle(COLORS.slate1, 1);
+      graphics.fillRoundedRect(x - 23, base - 24, 7, 22, 2);
+      graphics.fillStyle(COLORS.slate3, 1);
+      graphics.fillEllipse(x - 19.5, base - 24, 13, 5);
+      if (active) {
+        for (let i = 0; i < 4; i += 1) {
+          const drift = (phase * 28 + i * 9) % 28;
+          const smokeX = x - 20 + Math.sin(phase * Math.PI * 2 + i) * 4 + i * 1.5;
+          const smokeY = base - 29 - drift;
+          const smokeAlpha = Math.max(0, 0.36 - drift / 84);
+          graphics.fillStyle(0xd7d3c8, smokeAlpha);
+          graphics.fillEllipse(smokeX, smokeY, 10 + i * 1.4 + drift * 0.18, 5 + i * 0.6 + drift * 0.1);
+        }
+      }
       graphics.fillStyle(COLORS.slate1, 1);
       graphics.lineStyle(1, COLORS.slateEdge, 1);
       graphics.fillCircle(x - 14, base + 5, 9);
@@ -478,6 +498,12 @@ function drawMachineRig(graphics: Phaser.GameObjects.Graphics, x: number, y: num
       graphics.fillCircle(x - 14, base + 5, 4);
       graphics.fillStyle(COLORS.power, 1);
       graphics.fillCircle(x + 12, base + 5, 4);
+      if (active) {
+        const bladeAngle = phase * Math.PI * 8;
+        graphics.lineStyle(2, COLORS.heatLight, 0.92);
+        graphics.lineBetween(x + 12, base + 5, x + 12 + Math.cos(bladeAngle) * 10, base + 5 + Math.sin(bladeAngle) * 6);
+        graphics.lineBetween(x + 12, base + 5, x + 12 - Math.cos(bladeAngle) * 10, base + 5 - Math.sin(bladeAngle) * 6);
+      }
       break;
   }
 }

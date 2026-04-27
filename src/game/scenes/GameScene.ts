@@ -203,7 +203,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   update(time: number): void {
-    if (time < this.nextPipeAnimationRender || (!this.hasPlacedPipes() && this.recentPipeFlows.length === 0)) return;
+    if (time < this.nextPipeAnimationRender || (!this.hasPlacedPipes() && this.recentPipeFlows.length === 0 && !this.hasActiveTurbine())) return;
     this.nextPipeAnimationRender = time + 120;
     this.renderWorld();
   }
@@ -1003,13 +1003,27 @@ export class GameScene extends Phaser.Scene {
         });
       });
     }
+    const removedConnections = this.removeLinksForMachine(this.selectedKey);
 
     this.placements.splice(placementIndex, 1);
     this.slotsByKey.delete(this.selectedKey);
     if (this.connectionSourceKey === this.selectedKey) this.connectionSourceKey = null;
-    this.lastMessage = `Returned ${buildItem}${refundedHatches > 0 ? ` and ${refundedHatches} hatches` : ''} to the workshop cache.`;
+    this.lastMessage = `Returned ${buildItem}${refundedHatches > 0 ? ` and ${refundedHatches} hatches` : ''}${removedConnections > 0 ? `; removed ${removedConnections} connection${removedConnections === 1 ? '' : 's'}` : ''} to the workshop cache.`;
     this.renderWorld();
     this.publishHudState();
+  }
+
+  private removeLinksForMachine(machineKey: string): number {
+    const removedEnergy = this.energyLinks.filter((link) => linkTouchesMachine(link, machineKey));
+    const removedPipes = this.pipeLinks.filter((link) => linkTouchesMachine(link, machineKey));
+
+    if (removedEnergy.length > 0) this.simulation.storeInventoryItem(LV_CABLE_ITEM, this.placements, removedEnergy.length);
+    removedPipes.forEach((link) => this.simulation.storeInventoryItem(link.pipeItem, this.placements, 1));
+
+    this.energyLinks = this.energyLinks.filter((link) => !linkTouchesMachine(link, machineKey));
+    this.pipeLinks = this.pipeLinks.filter((link) => !linkTouchesMachine(link, machineKey));
+    this.recentPipeFlows = this.recentPipeFlows.filter((flow) => flow.fromKey !== machineKey && flow.toKey !== machineKey);
+    return removedEnergy.length + removedPipes.length;
   }
 
   private setupCameraControls(): void {
@@ -1125,6 +1139,13 @@ export class GameScene extends Phaser.Scene {
 
   private hasPlacedPipes(): boolean {
     return this.pipeLinks.length > 0;
+  }
+
+  private hasActiveTurbine(): boolean {
+    return this.placements.some((placement) => {
+      if (placement.machineId !== 'turbine') return false;
+      return this.simulation.getMachineState(placement, this.slotsByKey.get(hexKey(placement))).active;
+    });
   }
 
   private tileKeyFromClientPoint(clientX: number, clientY: number): string | null {
@@ -1833,6 +1854,10 @@ function sameHatchLink(first: EnergyLink, second: EnergyLink): boolean {
 
 function sameHatchEndpoint(first: EnergyLink['output'], second: EnergyLink['output']): boolean {
   return first.key === second.key && first.edgeId === second.edgeId && first.slotIndex === second.slotIndex;
+}
+
+function linkTouchesMachine(link: EnergyLink, machineKey: string): boolean {
+  return link.output.key === machineKey || link.input.key === machineKey;
 }
 
 function countMachineLinkNetworks(links: EnergyLink[]): number {

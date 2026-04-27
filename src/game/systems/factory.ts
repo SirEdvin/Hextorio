@@ -119,9 +119,20 @@ interface MachineRuntimeState {
 interface HatchRuntimeState extends HatchStateSnapshot {
 }
 
+interface EnergyTransferCandidate {
+  outputPlacement: MachinePlacement;
+  inputPlacement: MachinePlacement;
+  outputState: MachineRuntimeState;
+  inputState: MachineRuntimeState;
+  outputHatch: HatchRuntimeState;
+  inputHatch: HatchRuntimeState;
+  remaining: number;
+}
+
 const MAX_MANUAL_GENERATOR_SECONDS = 60;
 const LV_HATCH_ENERGY_CAPACITY = generatorBatteryCapacity(32);
 const LV_HATCH_ENERGY_TRANSFER_PER_SECOND = 32 * ENERGY_TICKS_PER_SECOND;
+const ENERGY_ROUND_ROBIN_CHUNK = 32;
 const LV_ITEM_HATCH_CAPACITY = 100;
 const LV_FLUID_HATCH_CAPACITY = 8000;
 const PUMP_FLUID_PER_SECOND = 1000;
@@ -732,33 +743,55 @@ export class FactorySimulation {
 
   private transferCableEnergy(placements: MachinePlacement[], slotsByKey: Map<string, SlotGrid>, energyLinks: EnergyLink[], events: string[]): void {
     const placementByKey = new Map(placements.map((placement) => [hexKey(placement), placement]));
-
-    energyLinks.forEach((link) => {
+    const candidates = energyLinks.flatMap((link): EnergyTransferCandidate[] => {
       const outputPlacement = placementByKey.get(link.output.key);
       const inputPlacement = placementByKey.get(link.input.key);
-      if (!outputPlacement || !inputPlacement) return;
+      if (!outputPlacement || !inputPlacement) return [];
       const outputSlots = slotsByKey.get(link.output.key);
       const inputSlots = slotsByKey.get(link.input.key);
       const outputState = this.ensureMachineState(outputPlacement, outputSlots);
       const inputState = this.ensureMachineState(inputPlacement, inputSlots);
       const outputHatch = this.getHatchAt(link.output.key, outputSlots, 'energy_out', link.output.edgeId, link.output.slotIndex);
       const inputHatch = this.getHatchAt(link.input.key, inputSlots, 'energy_in', link.input.edgeId, link.input.slotIndex);
-      if (!outputHatch || !inputHatch) return;
+      if (!outputHatch || !inputHatch) return [];
+      return [{ outputPlacement, inputPlacement, outputState, inputState, outputHatch, inputHatch, remaining: LV_HATCH_ENERGY_TRANSFER_PER_SECOND }];
+    });
+    if (candidates.length === 0) return;
 
-      const transfer = Math.min(
-        LV_HATCH_ENERGY_TRANSFER_PER_SECOND,
-        this.availableEnergyForPort(outputState, outputHatch),
-        this.fillableEnergyForPort(inputState, inputHatch),
-      );
-      if (transfer <= 0) return;
+    const transfersByInput = new Map<string, { amount: number; state: MachineRuntimeState; placement: MachinePlacement }>();
+    const startIndex = this.tick % candidates.length;
+    let transferredInRound = true;
+    while (transferredInRound) {
+      transferredInRound = false;
+      for (let offset = 0; offset < candidates.length; offset += 1) {
+        const candidate = candidates[(startIndex + offset) % candidates.length];
+        if (candidate.remaining <= 0) continue;
 
-      const drained = this.drainEnergyPort(outputState, outputHatch, transfer);
-      const stored = this.fillEnergyPort(inputState, inputHatch, drained);
-      if (stored <= 0) return;
+        const transfer = Math.min(
+          ENERGY_ROUND_ROBIN_CHUNK,
+          candidate.remaining,
+          this.availableEnergyForPort(candidate.outputState, candidate.outputHatch),
+          this.fillableEnergyForPort(candidate.inputState, candidate.inputHatch),
+        );
+        if (transfer <= 0) continue;
 
-      outputState.active = true;
-      inputState.status = `Received ${stored} EU.`;
-      events.push(`Transferred ${stored} EU to ${MACHINES[inputPlacement.machineId].name}.`);
+        const drained = this.drainEnergyPort(candidate.outputState, candidate.outputHatch, transfer);
+        const stored = this.fillEnergyPort(candidate.inputState, candidate.inputHatch, drained);
+        if (stored <= 0) continue;
+
+        candidate.remaining -= stored;
+        candidate.outputState.active = true;
+        const inputKey = `${hexKey(candidate.inputPlacement)}:${candidate.inputHatch.id}`;
+        const summary = transfersByInput.get(inputKey) ?? { amount: 0, state: candidate.inputState, placement: candidate.inputPlacement };
+        summary.amount += stored;
+        transfersByInput.set(inputKey, summary);
+        transferredInRound = true;
+      }
+    }
+
+    transfersByInput.forEach((summary) => {
+      summary.state.status = `Received ${summary.amount} EU.`;
+      events.push(`Transferred ${summary.amount} EU to ${MACHINES[summary.placement.machineId].name}.`);
     });
   }
 
