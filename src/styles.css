@@ -597,14 +597,6 @@ button { font: inherit; }
   font-style: normal;
 }
 
-.craft-queue-list {
-  display: grid;
-  gap: 5px;
-  max-height: 150px;
-  overflow: auto;
-  padding-right: 3px;
-}
-
 .craft-queue {
   position: relative;
   display: flex;
@@ -651,6 +643,100 @@ button { font: inherit; }
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.craft-queue-current {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 5px 12px;
+  min-height: 54px;
+  padding: 10px 12px 12px;
+  border: 1px solid rgba(157, 99, 217, 0.5);
+  border-radius: 10px;
+  background: #fbf1ff;
+  overflow: hidden;
+}
+
+.craft-queue-current::before {
+  content: '';
+  position: absolute;
+  inset: auto 0 0 0;
+  width: var(--progress, 0%);
+  height: 4px;
+  background: var(--violet);
+}
+
+.craft-queue-current span,
+.craft-queue-current em {
+  position: relative;
+  color: var(--ink-3);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-style: normal;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.craft-queue-current b {
+  position: relative;
+  overflow: hidden;
+  color: var(--ink);
+  font-size: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.craft-queue-current em {
+  align-self: end;
+  grid-column: 2;
+  grid-row: 1 / 3;
+  color: var(--ink);
+}
+
+.craft-waiting-strip {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+
+.queue-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  max-width: 220px;
+  padding: 6px 8px;
+  border: 1px solid var(--rail-line);
+  border-radius: 999px;
+  background: #f7eee0;
+  color: var(--ink-2);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.queue-chip b {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: rgba(157, 99, 217, 0.16);
+  color: var(--violet);
+}
+
+.queue-chip em {
+  color: var(--ink-3);
+  font-style: normal;
+}
+
+.queue-chip.empty {
+  border-style: dashed;
+  color: var(--ink-3);
 }
 
 .craft-grid {

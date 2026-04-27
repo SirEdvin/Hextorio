@@ -232,24 +232,34 @@ export class HudController {
 
   private renderManualCrafting(state: HudState): string {
     const inventory = new Map(state.inventory);
-    const queue = state.manualCraftQueue.length > 0
-      ? `
+    let queue = '<section class="craft-queue-panel"><div class="craft-queue empty">No active craft. Pick a recipe below to queue it.</div></section>';
+
+    if (state.manualCraftQueue.length > 0) {
+      const activeJob = state.manualCraftQueue[0];
+      const activeProgress = Math.round(((activeJob.totalSeconds - activeJob.remainingSeconds) / Math.max(1, activeJob.totalSeconds)) * 100);
+      const waitingJobs = state.manualCraftQueue.slice(1);
+      queue = `
         <section class="craft-queue-panel">
           <div class="queue-heading"><span>Active Craft Queue</span><em>${state.manualCraftQueue.length} jobs</em></div>
-          <div class="craft-queue-list">
-            ${state.manualCraftQueue.map((job, index) => {
-              const progress = Math.round(((job.totalSeconds - job.remainingSeconds) / Math.max(1, job.totalSeconds)) * 100);
+          <div class="craft-queue-current" style="--progress:${activeProgress}%">
+            <span>Now Crafting</span>
+            <b>${escapeHtml(activeJob.name)}</b>
+            <em>${activeJob.remainingSeconds}s / ${activeJob.totalSeconds}s</em>
+          </div>
+          <div class="craft-waiting-strip" aria-label="Waiting crafts">
+            ${waitingJobs.length > 0 ? waitingJobs.map((job, index) => {
               return `
-                <div class="craft-queue ${index === 0 ? 'active' : ''}" style="--progress:${progress}%">
-                  <b>${escapeHtml(job.name)}</b>
-                  <span>${index === 0 ? `${job.remainingSeconds}s / ${job.totalSeconds}s` : `Waiting · ${job.totalSeconds}s`}</span>
-                </div>
+                <span class="queue-chip">
+                  <b>${index + 2}</b>
+                  ${escapeHtml(job.name)}
+                  <em>${job.totalSeconds}s</em>
+                </span>
               `;
-            }).join('')}
+            }).join('') : '<span class="queue-chip empty">No waiting jobs</span>'}
           </div>
         </section>
-      `
-      : '<section class="craft-queue-panel"><div class="craft-queue empty">No active craft. Pick a recipe below to queue it.</div></section>';
+      `;
+    }
 
     const recipes = state.manualRecipes.map((recipe) => {
       const affordable = canAfford(recipe, inventory);
