@@ -109,6 +109,7 @@ export class HudController {
   private recipeSearch = '';
   private recipeCategory: ManualRecipeDef['category'] | 'All' = 'All';
   private suppressHatchClick = false;
+  private readonly scrollPositions = new Map<string, { top: number; left: number }>();
 
   constructor(
     private readonly root: HTMLElement,
@@ -128,6 +129,8 @@ export class HudController {
     const hatchFilterId = restoreHatchFilter ? activeElement.dataset.hatchFilter ?? '' : '';
     const inputSelectionStart = restoreRecipeSearch || restoreHatchFilter ? activeElement.selectionStart : null;
     const inputSelectionEnd = restoreRecipeSearch || restoreHatchFilter ? activeElement.selectionEnd : null;
+
+    this.captureScrollPositions();
 
     this.lastState = state;
     this.root.innerHTML = `
@@ -219,6 +222,26 @@ export class HudController {
       hatchInput?.focus();
       if (inputSelectionStart !== null && inputSelectionEnd !== null) hatchInput?.setSelectionRange(inputSelectionStart, inputSelectionEnd);
     }
+
+    this.restoreScrollPositions();
+  }
+
+  private captureScrollPositions(): void {
+    this.root.querySelectorAll<HTMLElement>('[data-scroll-key]').forEach((element) => {
+      const key = element.dataset.scrollKey;
+      if (!key) return;
+      this.scrollPositions.set(key, { top: element.scrollTop, left: element.scrollLeft });
+    });
+  }
+
+  private restoreScrollPositions(): void {
+    this.root.querySelectorAll<HTMLElement>('[data-scroll-key]').forEach((element) => {
+      const key = element.dataset.scrollKey;
+      const position = key ? this.scrollPositions.get(key) : undefined;
+      if (!position) return;
+      element.scrollTop = position.top;
+      element.scrollLeft = position.left;
+    });
   }
 
   private applyRecipeSearch(): void {
@@ -444,11 +467,11 @@ export class HudController {
     return `
       <aside class="hud-panel build-panel">
         <div class="panel-title"><span>Build</span><em>${state.placementsCount} placed</em></div>
-        <div class="machine-grid">${machineCards || '<p class="empty-note">No stored buildings. Craft machines on the Manual Crafting page.</p>'}</div>
+        <div class="machine-grid" data-scroll-key="world-machines">${machineCards || '<p class="empty-note">No stored buildings. Craft machines on the Manual Crafting page.</p>'}</div>
         ${this.renderConnectionTools(state)}
         ${this.renderHatchInventory(state)}
         <div class="panel-title compact"><span>Inventory</span><em>${state.inventory.length} stacks</em></div>
-        <div class="inventory-grid">${this.renderInventory(state, 12, false)}</div>
+        <div class="inventory-grid" data-scroll-key="world-inventory">${this.renderInventory(state, 12, false)}</div>
       </aside>
     `;
   }
@@ -480,7 +503,7 @@ export class HudController {
     return `
       <aside class="hud-panel storage-panel">
         <div class="panel-title"><span>Workshop</span><em>Manual cache</em></div>
-        <div class="inventory-grid expanded">${this.renderInventory(state, state.inventory.length, true)}</div>
+        <div class="inventory-grid expanded" data-scroll-key="storage-inventory">${this.renderInventory(state, state.inventory.length, true)}</div>
       </aside>
     `;
   }
@@ -497,7 +520,7 @@ export class HudController {
 
     return `
       <div class="panel-title compact"><span>Hatches</span><em>Drag to sockets</em></div>
-      <div class="inventory-grid hatch-inventory">${this.renderInventoryEntries(entries, state.reservedInventory)}</div>
+      <div class="inventory-grid hatch-inventory" data-scroll-key="hatch-inventory">${this.renderInventoryEntries(entries, state.reservedInventory)}</div>
     `;
   }
 

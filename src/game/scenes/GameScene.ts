@@ -61,9 +61,16 @@ interface TerrainChunkTexture {
 }
 
 interface HatchPreview {
+  key: string;
   edgeId: EdgeId;
   slotIndex: number;
   hatchType: HatchTypeId;
+}
+
+interface HatchWheelTarget {
+  key: string;
+  edgeId: EdgeId;
+  slotIndex: number;
 }
 
 interface HatchEndpoint {
@@ -101,6 +108,7 @@ export class GameScene extends Phaser.Scene {
   private selectedConnectorItem: string | null = null;
   private connectionSourceKey: string | null = null;
   private hatchPreview: HatchPreview | null = null;
+  private hatchDragType: HatchTypeId | null = null;
   private connectionDragSource: HatchEndpoint | null = null;
   private connectionDragPoint: { x: number; y: number } | null = null;
   private hudPage: HudPage = 'world';
@@ -232,9 +240,9 @@ export class GameScene extends Phaser.Scene {
       if (!placement) return;
 
       const slots = this.slotsByKey.get(key);
-      const renderSlots = key === this.selectedKey ? this.previewSlots(slots) : slots;
+      const renderSlots = this.previewSlots(key, slots);
       const state = this.simulation.getMachineState(placement, slots);
-      drawMachine(machines, tile.x, tile.y - 33, MACHINES[placement.machineId], resolveTier(slots), renderSlots, key === this.selectedKey, state, this.tickPhase());
+      drawMachine(machines, tile.x, tile.y - 33, MACHINES[placement.machineId], resolveTier(slots), renderSlots, this.shouldShowHatchWheel(key, placement), state, this.tickPhase());
     });
     this.worldLayer.add(machines);
 
@@ -255,11 +263,17 @@ export class GameScene extends Phaser.Scene {
 
   }
 
-  private previewSlots(slots: SlotGrid | undefined): SlotGrid | undefined {
-    if (!slots || !this.hatchPreview) return slots;
+  private previewSlots(key: string, slots: SlotGrid | undefined): SlotGrid | undefined {
+    if (!slots || !this.hatchPreview || this.hatchPreview.key !== key) return slots;
     const preview = cloneSlots(slots);
     preview[this.hatchPreview.edgeId][this.hatchPreview.slotIndex] = this.hatchPreview.hatchType;
     return preview;
+  }
+
+  private shouldShowHatchWheel(key: string, placement: MachinePlacement): boolean {
+    if (key === this.selectedKey) return true;
+    if (!this.hatchDragType || this.selectedPlacement()) return false;
+    return this.machineCanAcceptDraggedHatch(placement, this.hatchDragType);
   }
 
   private drawEnergyCables(graphics: Phaser.GameObjects.Graphics, _placementByKey: Map<string, MachinePlacement>): void {
@@ -691,10 +705,15 @@ export class GameScene extends Phaser.Scene {
 
   private installHatch(edgeId: EdgeId, slotIndex: number, hatchType: HatchTypeId): void {
     if (!this.selectedKey) return;
-    this.hatchPreview = null;
+    this.installHatchOnMachine(this.selectedKey, edgeId, slotIndex, hatchType);
+  }
 
-    const placement = this.placements.find((candidate) => hexKey(candidate) === this.selectedKey);
-    const slots = this.slotsByKey.get(this.selectedKey);
+  private installHatchOnMachine(machineKey: string, edgeId: EdgeId, slotIndex: number, hatchType: HatchTypeId): void {
+    this.hatchPreview = null;
+    this.hatchDragType = null;
+
+    const placement = this.placements.find((candidate) => hexKey(candidate) === machineKey);
+    const slots = this.slotsByKey.get(machineKey);
     if (!placement || !slots) {
       this.lastMessage = 'Select a placed machine first.';
       this.publishHudState();
@@ -727,6 +746,7 @@ export class GameScene extends Phaser.Scene {
     }
 
     slots[edgeId][slotIndex] = hatchType;
+    this.selectedKey = machineKey;
     this.lastMessage = `Installed ${HATCH_TYPES[hatchType].name} on ${edgeId}${slotIndex + 1}.`;
     this.renderWorld();
     this.publishHudState();
@@ -781,29 +801,46 @@ export class GameScene extends Phaser.Scene {
   }
 
   private previewHatch(edgeId: EdgeId | null, slotIndex: number | null, hatchType: HatchTypeId | null): void {
-    const nextPreview = edgeId && slotIndex !== null && hatchType ? { edgeId, slotIndex, hatchType } : null;
-    if (this.hatchPreview?.edgeId === nextPreview?.edgeId && this.hatchPreview?.slotIndex === nextPreview?.slotIndex && this.hatchPreview?.hatchType === nextPreview?.hatchType) return;
+    const selectedPlacement = this.selectedPlacement();
+    const nextPreview = edgeId && slotIndex !== null && hatchType && selectedPlacement ? { key: hexKey(selectedPlacement), edgeId, slotIndex, hatchType } : null;
+    this.hatchDragType = hatchType;
+    if (!nextPreview) this.hatchDragType = null;
+    if (this.hatchPreview?.key === nextPreview?.key && this.hatchPreview?.edgeId === nextPreview?.edgeId && this.hatchPreview?.slotIndex === nextPreview?.slotIndex && this.hatchPreview?.hatchType === nextPreview?.hatchType) return;
     this.hatchPreview = nextPreview;
     this.renderWorld();
   }
 
   private previewHatchAt(clientX: number, clientY: number, hatchType: HatchTypeId): boolean {
-    const target = this.hatchWheelSlotAtClientPoint(clientX, clientY);
+    this.hatchDragType = hatchType;
+    const target = this.hatchWheelSlotAtClientPoint(clientX, clientY, hatchType);
     if (!target) {
-      this.previewHatch(null, null, null);
-      return false;
+      this.hatchPreview = null;
+      this.renderWorld();
+      return this.selectedPlacement() ? false : this.hasCompatibleHatchDragTarget(hatchType);
     }
 
-    this.previewHatch(target.edgeId, target.slotIndex, hatchType);
+    const nextPreview = { key: target.key, edgeId: target.edgeId, slotIndex: target.slotIndex, hatchType };
+    if (this.hatchPreview?.key !== nextPreview.key || this.hatchPreview.edgeId !== nextPreview.edgeId || this.hatchPreview.slotIndex !== nextPreview.slotIndex || this.hatchPreview.hatchType !== nextPreview.hatchType) {
+      this.hatchPreview = nextPreview;
+      this.renderWorld();
+    }
     return true;
   }
 
   private dropHatchAt(clientX: number, clientY: number, hatchType: HatchTypeId, fromEdgeId?: EdgeId, fromSlotIndex?: number): boolean {
-    const target = this.hatchWheelSlotAtClientPoint(clientX, clientY);
+    const target = this.hatchWheelSlotAtClientPoint(clientX, clientY, hatchType);
     if (!target) return false;
 
-    if (fromEdgeId && Number.isInteger(fromSlotIndex)) this.moveHatch(fromEdgeId, fromSlotIndex ?? -1, target.edgeId, target.slotIndex);
-    else this.installHatch(target.edgeId, target.slotIndex, hatchType);
+    if (fromEdgeId && Number.isInteger(fromSlotIndex)) {
+      if (target.key !== this.selectedKey) {
+        this.lastMessage = 'Installed hatches can only be rearranged on their selected machine.';
+        this.publishHudState();
+        return false;
+      }
+      this.moveHatch(fromEdgeId, fromSlotIndex ?? -1, target.edgeId, target.slotIndex);
+    } else {
+      this.installHatchOnMachine(target.key, target.edgeId, target.slotIndex, hatchType);
+    }
     return true;
   }
 
@@ -1081,37 +1118,60 @@ export class GameScene extends Phaser.Scene {
     };
   }
 
-  private hatchWheelSlotAtClientPoint(clientX: number, clientY: number): { edgeId: EdgeId; slotIndex: number } | null {
-    if (!this.selectedKey) return null;
-    const placement = this.placements.find((candidate) => hexKey(candidate) === this.selectedKey);
-    const tile = MAP_TILE_BY_KEY.get(this.selectedKey);
-    const slots = this.slotsByKey.get(this.selectedKey);
-    if (!placement || !tile || !slots || hasFixedHatches(placement.machineId)) return null;
-
+  private hatchWheelSlotAtClientPoint(clientX: number, clientY: number, hatchType?: HatchTypeId): HatchWheelTarget | null {
     const canvasPoint = this.canvasPointFromClient(clientX, clientY);
     if (!canvasPoint) return null;
 
     const worldPoint = this.cameras.main.getWorldPoint(canvasPoint.x, canvasPoint.y);
-    const positioned = this.positionTile(tile);
-    const centerY = positioned.y - 32;
     const ring = 51;
     const maxDistance = 18 / Math.max(0.65, this.cameras.main.zoom);
-    let best: { edgeId: EdgeId; slotIndex: number } | null = null;
+    let best: HatchWheelTarget | null = null;
     let bestDistance = maxDistance;
 
-    EDGES.forEach((edge) => {
-      [-1, 0, 1].forEach((offset, slotIndex) => {
-        const angle = (Math.PI / 180) * (edge.angle + offset * 18);
-        const x = positioned.x + Math.sin(angle) * ring;
-        const y = centerY - 18 - Math.cos(angle) * ring * WORLD_TILT;
-        const distance = Math.hypot(x - worldPoint.x, y - worldPoint.y);
-        if (distance >= bestDistance) return;
-        best = { edgeId: edge.id, slotIndex };
-        bestDistance = distance;
+    const selectedPlacement = this.selectedPlacement();
+    const candidates = selectedPlacement
+      ? [selectedPlacement]
+      : hatchType ? this.placements.filter((placement) => this.machineCanAcceptDraggedHatch(placement, hatchType)) : [];
+
+    candidates.forEach((placement) => {
+      const key = hexKey(placement);
+      const tile = MAP_TILE_BY_KEY.get(key);
+      const slots = this.slotsByKey.get(key);
+      if (!tile || !slots || hasFixedHatches(placement.machineId)) return;
+      if (hatchType && !this.machineCanAcceptDraggedHatch(placement, hatchType)) return;
+      const positioned = this.positionTile(tile);
+      const centerY = positioned.y - 32;
+
+      EDGES.forEach((edge) => {
+        const edgeSlots = slots[edge.id] ?? [];
+        slotOffsets(edgeSlots.length).forEach((offset, slotIndex) => {
+          const angle = (Math.PI / 180) * (edge.angle + offset * 18);
+          const x = positioned.x + Math.sin(angle) * ring;
+          const y = centerY - 18 - Math.cos(angle) * ring * WORLD_TILT;
+          const distance = Math.hypot(x - worldPoint.x, y - worldPoint.y);
+          if (distance >= bestDistance) return;
+          best = { key, edgeId: edge.id, slotIndex };
+          bestDistance = distance;
+        });
       });
     });
 
     return best;
+  }
+
+  private selectedPlacement(): MachinePlacement | undefined {
+    return this.selectedKey ? this.placements.find((placement) => hexKey(placement) === this.selectedKey) : undefined;
+  }
+
+  private machineCanAcceptDraggedHatch(placement: MachinePlacement, hatchType: HatchTypeId): boolean {
+    if (hasFixedHatches(placement.machineId)) return false;
+    if (!compatibleHatchesForMachine(placement.machineId).includes(hatchType)) return false;
+    const slots = this.slotsByKey.get(hexKey(placement));
+    return Boolean(slots && EDGES.some((edge) => slots[edge.id].includes('empty')));
+  }
+
+  private hasCompatibleHatchDragTarget(hatchType: HatchTypeId): boolean {
+    return this.placements.some((placement) => this.machineCanAcceptDraggedHatch(placement, hatchType));
   }
 
   private queueWorldRender(): void {
