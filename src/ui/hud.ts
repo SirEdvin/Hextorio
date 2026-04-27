@@ -1,4 +1,4 @@
-import { BUILDABLE_MACHINE_IDS, BUILD_ITEM_BY_MACHINE_ID, DEPOSITS, EDGES, HATCH_TYPES, MACHINES, MATERIAL_BY_NAME, TERRAINS, type DepositPlacement, type MachineDef, type MachineId, type MachinePlacement, type ManualRecipeDef, type MaterialDef, type MapTile, type SlotGrid } from '../game/data';
+import { BUILDABLE_MACHINE_IDS, BUILD_ITEM_BY_MACHINE_ID, DEPOSITS, EDGES, ENERGY_TICKS_PER_SECOND, HATCH_TYPES, MACHINES, MATERIAL_BY_NAME, TERRAINS, type DepositPlacement, type MachineDef, type MachineId, type MachinePlacement, type ManualRecipeDef, type MaterialDef, type MapTile, type SlotGrid } from '../game/data';
 
 interface ManualCraftJobView {
   id: number;
@@ -7,6 +7,7 @@ interface ManualCraftJobView {
   remainingSeconds: number;
   totalSeconds: number;
   waiting: boolean;
+  started: boolean;
 }
 
 interface ManualCraftPlanView {
@@ -25,6 +26,7 @@ export interface HudState {
   slots?: SlotGrid;
   buildMachineId: MachineId | null;
   inventory: [string, number][];
+  reservedInventory: [string, number][];
   powerStored: number;
   powerCapacity: number;
   meshChannelsUsed: number;
@@ -50,6 +52,7 @@ interface HudCallbacks {
   cancelBuild(): void;
   centerCamera(): void;
   startCraft(recipeId: string): void;
+  cancelCraft(jobId: number): void;
   mineSelectedDeposit(): void;
   returnSelectedBuilding(): void;
   crankManualGenerator(): void;
@@ -62,6 +65,7 @@ export class HudController {
   private activePage: HudPage = 'world';
   private lastState?: HudState;
   private dragGhost?: HTMLElement;
+  private itemTooltip?: HTMLElement;
   private recipeSearch = '';
   private recipeCategory: ManualRecipeDef['category'] | 'All' = 'All';
 
@@ -72,6 +76,8 @@ export class HudController {
     ['pointerdown', 'pointerup', 'click', 'wheel'].forEach((eventName) => {
       this.root.addEventListener(eventName, (event) => event.stopPropagation());
     });
+    this.root.addEventListener('pointermove', (event) => this.updateItemTooltip(event));
+    this.root.addEventListener('pointerleave', () => this.hideItemTooltip());
   }
 
   update(state: HudState): void {
@@ -110,6 +116,9 @@ export class HudController {
     this.root.querySelectorAll<HTMLButtonElement>('[data-craft]').forEach((button) => {
       button.addEventListener('click', () => this.callbacks.startCraft(button.dataset.craft ?? ''));
     });
+    this.root.querySelectorAll<HTMLButtonElement>('[data-cancel-craft]').forEach((button) => {
+      button.addEventListener('click', () => this.callbacks.cancelCraft(Number(button.dataset.cancelCraft ?? 0)));
+    });
     this.root.querySelector<HTMLInputElement>('[data-recipe-search-input]')?.addEventListener('input', (event) => {
       this.recipeSearch = (event.currentTarget as HTMLInputElement).value;
       this.applyRecipeSearch();
@@ -146,6 +155,41 @@ export class HudController {
 
     const emptyNote = this.root.querySelector<HTMLElement>('[data-recipe-empty]');
     if (emptyNote) emptyNote.hidden = visibleCount > 0;
+  }
+
+  private updateItemTooltip(event: PointerEvent): void {
+    const target = event.target instanceof HTMLElement ? event.target.closest<HTMLElement>('[data-item-tooltip]') : null;
+    const text = target?.dataset.itemTooltip;
+    if (!text) {
+      this.hideItemTooltip();
+      return;
+    }
+
+    if (!this.itemTooltip) {
+      this.itemTooltip = document.createElement('div');
+      this.itemTooltip.className = 'item-tooltip-popover';
+      document.body.appendChild(this.itemTooltip);
+    }
+
+    this.itemTooltip.textContent = text;
+    this.itemTooltip.hidden = false;
+    this.positionItemTooltip(event.clientX, event.clientY);
+  }
+
+  private positionItemTooltip(clientX: number, clientY: number): void {
+    if (!this.itemTooltip) return;
+
+    const margin = 12;
+    const offset = 14;
+    const rect = this.itemTooltip.getBoundingClientRect();
+    const left = Math.min(window.innerWidth - rect.width - margin, clientX + offset);
+    const top = Math.min(window.innerHeight - rect.height - margin, clientY + offset);
+    this.itemTooltip.style.left = `${Math.max(margin, left)}px`;
+    this.itemTooltip.style.top = `${Math.max(margin, top)}px`;
+  }
+
+  private hideItemTooltip(): void {
+    if (this.itemTooltip) this.itemTooltip.hidden = true;
   }
 
   private beginBuildDrag(source: HTMLElement, machineId: MachineId, event: PointerEvent): void {
@@ -327,7 +371,7 @@ export class HudController {
           </div>
         </div>
         <div class="metric-row"><span>Power</span><b>${renderPowerText(machine.power)}</b></div>
-        ${machine.id === 'manual_generator' ? `<button class="hud-action" data-crank-generator type="button">Crank generator (${state.manualGeneratorSeconds}s buffered)</button>` : ''}
+        ${machine.id === 'manual_generator' ? `<button class="hud-action" data-crank-generator type="button" ${state.manualGeneratorSeconds >= 60 ? 'disabled' : ''}>Crank generator (${state.manualGeneratorSeconds}s / 60s buffered)</button>` : ''}
         ${buildItem ? `<button class="hud-action secondary" data-return-building type="button">Return ${escapeHtml(buildItem)} to storage</button>` : ''}
         <div class="metric-row"><span>${fixedHatches ? 'Fixed Hatches' : 'Hatches'}</span><b>${fixedHatches ? `${hatchCount} built-in` : `${hatchCount} / 18 installed`}</b></div>
         <div class="slot-list">${this.renderSlots(slots)}</div>
@@ -338,9 +382,12 @@ export class HudController {
   private renderInventory(state: HudState, limit = 12): string {
     const entries = state.inventory.slice(0, limit);
     if (entries.length === 0) return '<p class="empty-note">Storage is empty.</p>';
+    const reserved = new Map(state.reservedInventory);
 
     return entries.map(([item, amount]) => {
-      return `<div class="inventory-item">${renderItemIcon(item)}<b>${amount}</b><em>${escapeHtml(item)}</em></div>`;
+      const reservedAmount = reserved.get(item) ?? 0;
+      const tooltip = itemTooltipText(item, amount, reservedAmount);
+      return `<div class="inventory-item" data-item-tooltip="${escapeHtml(tooltip)}" title="${escapeHtml(tooltip)}">${renderItemIcon(item)}<b>${amount}</b><em>${escapeHtml(item)}</em></div>`;
     }).join('');
   }
 
@@ -359,15 +406,16 @@ export class HudController {
             <span>${activeJob.waiting ? 'Waiting For Inputs' : 'Now Crafting'}</span>
             <b>${escapeHtml(activeJob.name)}</b>
             <em>${activeJob.remainingSeconds}s / ${activeJob.totalSeconds}s</em>
+            <button class="queue-cancel" data-cancel-craft="${activeJob.id}" type="button">Cancel</button>
           </div>
           <div class="craft-waiting-strip" aria-label="Waiting crafts">
             ${waitingJobs.length > 0 ? waitingJobs.map((job, index) => {
               return `
-                <span class="queue-chip">
+                <button class="queue-chip" data-cancel-craft="${job.id}" type="button" title="Cancel ${escapeHtml(job.name)}">
                   <b>${index + 2}</b>
                   ${escapeHtml(job.name)}
-                  <em>${job.totalSeconds}s</em>
-                </span>
+                  <em>${job.totalSeconds}s · cancel</em>
+                </button>
               `;
             }).join('') : '<span class="queue-chip empty">No waiting jobs</span>'}
           </div>
@@ -467,6 +515,33 @@ function renderItemIcon(item: string): string {
   return `<span class="item-icon fallback">${escapeHtml(shortItem(item))}</span>`;
 }
 
+function itemTooltipText(item: string, amount: number, reservedAmount: number): string {
+  const material = MATERIAL_BY_NAME[item];
+  const lines = [item, `${amount} available${reservedAmount > 0 ? `, ${reservedAmount} reserved` : ''}`];
+
+  if (!material) return lines.join('\n');
+
+  lines.push(`${formatItemType(material.type)} · Tier ${material.tier}`);
+  if (material.tags && material.tags.length > 0) lines.push(`Tags: ${material.tags.join(', ')}`);
+
+  if (material.pipe) {
+    const pipeKind = material.pipe.medium === 'item' ? 'Item pipe' : 'Fluid pipe';
+    lines.push(`${pipeKind}: ${material.pipe.rate} ${material.pipe.unit}`);
+    lines.push(`Connects only to ${material.base ?? material.id} ${material.pipe.medium} pipes.`);
+  }
+
+  if (material.type === 'cable') {
+    lines.push(`LV cable: 32 EU/t (${32 * ENERGY_TICKS_PER_SECOND} EU/s).`);
+  }
+
+  if (material.type === 'hatch') {
+    lines.push('Crafted machine-edge hatch. Installable hatch UI is still a later step.');
+    if (item.includes('Energy')) lines.push(`LV energy hatch: 32 EU/t (${32 * ENERGY_TICKS_PER_SECOND} EU/s).`);
+  }
+
+  return lines.join('\n');
+}
+
 function renderMaterialIcon(material: MaterialDef): string {
   const color = materialColor(material);
   const shade = shadeColor(color, -30);
@@ -499,8 +574,24 @@ function renderMaterialIcon(material: MaterialDef): string {
     return `<svg class="item-icon material wire" viewBox="0 0 32 32" aria-hidden="true"><path d="M7 20c4-10 8 10 12 0s4-6 7-4" fill="none" stroke="${color}" stroke-width="4" stroke-linecap="round"/><path d="M7 24c4-10 8 10 12 0s4-6 7-4" fill="none" stroke="${shade}" stroke-width="2" stroke-linecap="round" opacity="0.9"/></svg>`;
   }
 
+  if (material.type === 'item_pipe') {
+    return `<svg class="item-icon material pipe" viewBox="0 0 32 32" aria-hidden="true"><rect x="6" y="11" width="20" height="10" rx="5" fill="${color}"/><path d="M11 16h9" stroke="#fbf4e8" stroke-width="2.5" stroke-linecap="round"/><path d="m18 12 4 4-4 4" fill="none" stroke="#fbf4e8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 13h16" stroke="#fff" stroke-width="2" opacity="0.24"/></svg>`;
+  }
+
+  if (material.type === 'fluid_pipe') {
+    return `<svg class="item-icon material pipe" viewBox="0 0 32 32" aria-hidden="true"><rect x="6" y="11" width="20" height="10" rx="5" fill="${color}"/><path d="M16 10c4 5 5 7 5 10a5 5 0 0 1-10 0c0-3 1-5 5-10Z" fill="#9fe0f2" opacity="0.95"/><path d="M8 13h16" stroke="#fff" stroke-width="2" opacity="0.24"/></svg>`;
+  }
+
   if (material.type === 'pipe') {
     return `<svg class="item-icon material pipe" viewBox="0 0 32 32" aria-hidden="true"><rect x="7" y="11" width="18" height="11" rx="5" fill="${color}"/><rect x="11" y="14" width="10" height="5" rx="2.5" fill="#fbf4e8" opacity="0.9"/><path d="M8 13h16" stroke="#fff" stroke-width="2" opacity="0.28"/></svg>`;
+  }
+
+  if (material.type === 'cable') {
+    return `<svg class="item-icon material cable" viewBox="0 0 32 32" aria-hidden="true"><path d="M7 20c5-9 12 9 18-3" fill="none" stroke="${shade}" stroke-width="7" stroke-linecap="round"/><path d="M7 20c5-9 12 9 18-3" fill="none" stroke="${color}" stroke-width="4" stroke-linecap="round"/><path d="m18 9-4 7h5l-4 7" fill="none" stroke="#fff1a8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  }
+
+  if (material.type === 'hatch') {
+    return `<svg class="item-icon material hatch" viewBox="0 0 32 32" aria-hidden="true"><rect x="7" y="7" width="18" height="18" rx="4" fill="${color}"/><rect x="11" y="11" width="10" height="10" rx="2" fill="#2f3845" opacity="0.82"/><path d="M10 8h12M10 24h12" stroke="#fff" stroke-width="2" opacity="0.25"/></svg>`;
   }
 
   if (material.type === 'crystal' || material.type === 'component') {
@@ -546,6 +637,10 @@ function categoryOrder(category: ManualRecipeDef['category']): number {
   return ['Material', 'Component', 'Machine', 'Logistics', 'Objective'].indexOf(category);
 }
 
+function formatItemType(type: string): string {
+  return type.split(/[_-]/g).map((part) => part[0].toUpperCase() + part.slice(1)).join(' ');
+}
+
 function recipeSearchText(recipe: ManualRecipeDef): string {
   return [
     recipe.name,
@@ -579,6 +674,8 @@ function materialColor(material: MaterialDef): string {
   if (colors[base]) return colors[base];
   if (material.type === 'building') return '#9d63d9';
   if (material.type === 'fluid') return '#4a9bc2';
+  if (material.type === 'cable') return '#d7893b';
+  if (material.type === 'hatch') return '#e2c052';
   return '#d9a85f';
 }
 

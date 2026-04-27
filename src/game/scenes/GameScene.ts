@@ -85,6 +85,7 @@ export class GameScene extends Phaser.Scene {
       cancelBuild: () => this.cancelBuild(),
       centerCamera: () => this.centerCamera(),
       startCraft: (recipeId) => this.startManualCraft(recipeId),
+      cancelCraft: (jobId) => this.cancelManualCraft(jobId),
       mineSelectedDeposit: () => this.mineSelectedDeposit(),
       returnSelectedBuilding: () => this.returnSelectedBuilding(),
       crankManualGenerator: () => this.crankManualGenerator(),
@@ -284,6 +285,11 @@ export class GameScene extends Phaser.Scene {
 
   private startManualCraft(recipeId: string): void {
     this.lastMessage = this.simulation.startManualRecipe(recipeId);
+    this.publishHudState();
+  }
+
+  private cancelManualCraft(jobId: number): void {
+    this.lastMessage = this.simulation.cancelManualCraftJob(jobId);
     this.publishHudState();
   }
 

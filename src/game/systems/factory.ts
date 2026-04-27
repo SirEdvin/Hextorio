@@ -1,4 +1,4 @@
-import { countHatches, type Inventory, MACHINE_RECIPES, MANUAL_RECIPES, type MachineId, type MachinePlacement, MACHINES, resolveTier, type SlotGrid } from '../data';
+import { countHatches, ENERGY_TICKS_PER_SECOND, generatorBatteryCapacity, type Inventory, MACHINE_RECIPES, MANUAL_RECIPES, type MachineId, type MachinePlacement, MACHINES, resolveEnergyRate, resolveTier, type SlotGrid } from '../data';
 import { hexKey } from '../hex';
 
 export interface ManualCraftJob {
@@ -8,6 +8,7 @@ export interface ManualCraftJob {
   remainingSeconds: number;
   totalSeconds: number;
   waiting: boolean;
+  started: boolean;
 }
 
 export interface ManualCraftPlanSummary {
@@ -20,6 +21,7 @@ export interface ManualCraftPlanSummary {
 export interface FactorySnapshot {
   tick: number;
   inventory: [string, number][];
+  reservedInventory: [string, number][];
   powerStored: number;
   powerCapacity: number;
   runningLastTick: number;
@@ -62,8 +64,11 @@ interface QueuedManualCraftJob extends ManualCraftJob {
 
 interface ManualCraftPlan {
   recipes: (typeof MANUAL_RECIPES)[number][];
+  reservations: Inventory;
   direct: boolean;
 }
+
+const MAX_MANUAL_GENERATOR_SECONDS = 60;
 
 export class FactorySimulation {
   private tick = 0;
@@ -73,6 +78,7 @@ export class FactorySimulation {
   private manualGeneratorSeconds = 0;
   private nextCraftJobId = 1;
   private readonly manualCraftQueue: QueuedManualCraftJob[] = [];
+  private readonly reservedInventory: Inventory = {};
   private readonly inventory: Inventory = {
     'Mesh Controller': 1,
   };
@@ -87,8 +93,9 @@ export class FactorySimulation {
 
     if (this.manualGeneratorSeconds > 0) {
       this.manualGeneratorSeconds -= 1;
-      this.powerStored = Math.min(this.powerCapacity, this.powerStored + 32);
-      events.push('Manual generator produced 32 EU/t.');
+      const generated = Math.abs(MACHINES.manual_generator.power) * ENERGY_TICKS_PER_SECOND;
+      this.powerStored = Math.min(this.powerCapacity, this.powerStored + generated);
+      events.push(`Manual generator produced ${generated} EU.`);
     }
 
     const craftEvent = this.processManualCrafting();
@@ -96,7 +103,8 @@ export class FactorySimulation {
 
     placements.filter((placement) => placement.machineId === 'turbine').forEach((placement) => {
       if (this.consume({ Steam: 1 }) || this.consume({ Water: 1 })) {
-        const generated = Math.abs(MACHINES[placement.machineId].power);
+        const outputLimit = resolveEnergyRate(slotsByKey.get(hexKey(placement)), 'energy_out') || Math.abs(MACHINES[placement.machineId].power);
+        const generated = Math.min(Math.abs(MACHINES[placement.machineId].power), outputLimit) * ENERGY_TICKS_PER_SECOND;
         this.powerStored = Math.min(this.powerCapacity, this.powerStored + generated);
         this.runningLastTick += 1;
         events.push(`Turbine generated ${generated} EU.`);
@@ -116,7 +124,7 @@ export class FactorySimulation {
   }
 
   getInventoryCount(item: string): number {
-    return this.inventory[item] ?? 0;
+    return this.availableItemCount(item);
   }
 
   consumeInventoryItem(item: string, amount = 1): boolean {
@@ -145,6 +153,8 @@ export class FactorySimulation {
       return missing ? `Missing raw materials for ${recipe.name}: ${missing}.` : `Missing ingredients for ${recipe.name}.`;
     }
 
+    this.reserve(plan.reservations);
+
     plan.recipes.forEach((plannedRecipe) => {
       this.manualCraftQueue.push({
         id: this.nextCraftJobId,
@@ -153,9 +163,9 @@ export class FactorySimulation {
         remainingSeconds: plannedRecipe.seconds,
         totalSeconds: plannedRecipe.seconds,
         waiting: false,
+        started: false,
         inputs: plannedRecipe.inputs,
         outputs: plannedRecipe.outputs,
-        started: false,
       });
       this.nextCraftJobId += 1;
     });
@@ -165,18 +175,39 @@ export class FactorySimulation {
   }
 
   crankManualGenerator(): string {
-    this.manualGeneratorSeconds += 10;
-    return 'Manual generator cranked: 32 EU/t for 10 seconds.';
+    if (this.manualGeneratorSeconds >= MAX_MANUAL_GENERATOR_SECONDS) return 'Manual generator work buffer is full at 60 seconds.';
+
+    this.manualGeneratorSeconds = Math.min(MAX_MANUAL_GENERATOR_SECONDS, this.manualGeneratorSeconds + 10);
+    return `Manual generator cranked: 32 EU/t for 10 seconds (${this.manualGeneratorSeconds}s buffered).`;
+  }
+
+  cancelManualCraftJob(jobId: number): string {
+    const index = this.manualCraftQueue.findIndex((job) => job.id === jobId);
+    if (index < 0) return 'Crafting job was already completed or cancelled.';
+
+    const cancelled = this.manualCraftQueue.splice(index);
+    cancelled.forEach((job) => {
+      if (job.started) this.produce(job.inputs);
+      else this.releaseReservation(job.inputs);
+    });
+
+    const job = cancelled[0];
+    return cancelled.length === 1 ? `Cancelled ${job.name}.` : `Cancelled ${job.name} and ${cancelled.length - 1} dependent jobs.`;
   }
 
   getSnapshot(placements: MachinePlacement[]): FactorySnapshot {
+    this.powerCapacity = this.computePowerCapacity(placements);
+    this.powerStored = Math.min(this.powerStored, this.powerCapacity);
     const meshChannelsCapacity = this.computeMeshChannelsCapacity(placements);
     const meshChannelsUsed = meshChannelsCapacity === 0 ? 0 : Math.min(this.computeMeshChannelsUsed(placements), meshChannelsCapacity);
     const storageSlotsCapacity = this.computeStorageSlotsCapacity(placements);
 
     return {
       tick: this.tick,
-      inventory: Object.entries(this.inventory)
+      inventory: Object.entries(this.availableInventory())
+        .filter(([, value]) => value > 0)
+        .sort(([a], [b]) => a.localeCompare(b)),
+      reservedInventory: Object.entries(this.reservedInventory)
         .filter(([, value]) => value > 0)
         .sort(([a], [b]) => a.localeCompare(b)),
       powerStored: this.powerStored,
@@ -192,7 +223,8 @@ export class FactorySimulation {
         name: job.name,
         remainingSeconds: job.remainingSeconds,
         totalSeconds: job.totalSeconds,
-        waiting: !job.started && !this.has(job.inputs),
+        waiting: !job.started && !this.hasReservedInputs(job.inputs),
+        started: job.started,
       })),
       manualCraftPlans: this.describeManualCraftPlans(),
       activeNetworkName: storageSlotsCapacity > 0 ? 'Network 1' : 'No storage network',
@@ -206,7 +238,7 @@ export class FactorySimulation {
     if (!job) return null;
 
     if (!job.started) {
-      if (!this.consume(job.inputs)) {
+      if (!this.consumeReserved(job.inputs)) {
         job.waiting = true;
         return `Waiting for ingredients to start ${job.name}.`;
       }
@@ -239,32 +271,35 @@ export class FactorySimulation {
     const recipe = MANUAL_RECIPE_BY_ID.get(recipeId);
     if (!recipe) return null;
 
-    const available = { ...this.inventory };
+    const available = this.availableInventory();
     const recipes: (typeof MANUAL_RECIPES)[number][] = [];
+    const reservations: Inventory = {};
     const stack = new Set<string>();
-    const direct = this.has(recipe.inputs);
+    const direct = this.hasAvailable(recipe.inputs);
 
-    if (!this.planManualRecipe(recipe, available, recipes, stack)) return null;
-    return { recipes, direct };
+    if (!this.planManualRecipe(recipe, available, recipes, reservations, stack)) return null;
+    return { recipes, reservations, direct };
   }
 
   private planManualRecipe(
     recipe: (typeof MANUAL_RECIPES)[number],
     available: Inventory,
     recipes: (typeof MANUAL_RECIPES)[number][],
+    reservations: Inventory,
     stack: Set<string>,
   ): boolean {
     if (stack.has(recipe.id)) return false;
     stack.add(recipe.id);
 
     for (const [item, amount] of Object.entries(recipe.inputs)) {
-      if (!this.planManualItem(item, amount, available, recipes, stack)) {
+      if (!this.planManualItem(item, amount, available, recipes, reservations, stack)) {
         stack.delete(recipe.id);
         return false;
       }
     }
 
     recipes.push(recipe);
+    addInventory(reservations, recipe.inputs);
     Object.entries(recipe.outputs).forEach(([item, amount]) => {
       available[item] = (available[item] ?? 0) + amount;
     });
@@ -277,6 +312,7 @@ export class FactorySimulation {
     amount: number,
     available: Inventory,
     recipes: (typeof MANUAL_RECIPES)[number][],
+    reservations: Inventory,
     stack: Set<string>,
   ): boolean {
     const current = available[item] ?? 0;
@@ -293,7 +329,7 @@ export class FactorySimulation {
 
     const craftCount = Math.ceil(remaining / outputAmount);
     for (let craft = 0; craft < craftCount; craft += 1) {
-      if (!this.planManualRecipe(producer, available, recipes, stack)) return false;
+      if (!this.planManualRecipe(producer, available, recipes, reservations, stack)) return false;
     }
 
     const produced = available[item] ?? 0;
@@ -307,7 +343,7 @@ export class FactorySimulation {
     if (!recipe) return [];
 
     return Object.entries(recipe.inputs)
-      .map(([item, amount]) => [item, Math.max(0, amount - (this.inventory[item] ?? 0))] as [string, number])
+      .map(([item, amount]) => [item, Math.max(0, amount - this.availableItemCount(item))] as [string, number])
       .filter(([, amount]) => amount > 0);
   }
 
@@ -330,14 +366,18 @@ export class FactorySimulation {
   private runMachineRecipe(power: number, recipe: (typeof MACHINE_RECIPES)[number], slots: SlotGrid | undefined): string | null {
     const parallel = Math.min(3, countHatches(slots, 'parallel'));
     const cycles = 1 + parallel;
+    const inputLimit = resolveEnergyRate(slots, 'energy_in');
+    let usedInputRate = 0;
     let ranCycles = 0;
 
     for (let cycle = 0; cycle < cycles; cycle += 1) {
-      const powerCost = Math.max(0, power);
+      const powerCost = Math.max(0, power) * ENERGY_TICKS_PER_SECOND;
       if (powerCost > this.powerStored) break;
-      if (!this.has(recipe.inputs)) break;
+      if (usedInputRate + power > inputLimit) break;
+      if (!this.hasAvailable(recipe.inputs)) break;
 
       this.powerStored -= powerCost;
+      usedInputRate += power;
       this.consume(recipe.inputs);
       this.produce(recipe.outputs);
       ranCycles += 1;
@@ -350,12 +390,10 @@ export class FactorySimulation {
   }
 
   private computePowerCapacity(placements: MachinePlacement[]): number {
-    const controllers = placements.filter((placement) => placement.machineId === 'controller' || placement.machineId === 'netctrl').length;
-    if (controllers === 0) return 0;
-
-    const crates = placements.filter((placement) => placement.machineId === 'storage').length;
-    const expanders = placements.filter((placement) => placement.machineId === 'netcap').length;
-    return 2400 + crates * 400 + expanders * 800;
+    return placements.reduce((total, placement) => {
+      const power = MACHINES[placement.machineId].power;
+      return power < 0 ? total + generatorBatteryCapacity(power) : total;
+    }, 0);
   }
 
   private computeMeshChannelsUsed(placements: MachinePlacement[]): number {
@@ -383,14 +421,14 @@ export class FactorySimulation {
     return 32 + crates * 24 + expanders * 16;
   }
 
-  private has(cost: Inventory | undefined): boolean {
+  private hasAvailable(cost: Inventory | undefined): boolean {
     if (!cost) return true;
 
-    return Object.entries(cost).every(([item, amount]) => (this.inventory[item] ?? 0) >= amount);
+    return Object.entries(cost).every(([item, amount]) => this.availableItemCount(item) >= amount);
   }
 
   private consume(cost: Inventory | undefined): boolean {
-    if (!this.has(cost)) return false;
+    if (!this.hasAvailable(cost)) return false;
     if (!cost) return true;
 
     Object.entries(cost).forEach(([item, amount]) => {
@@ -400,6 +438,44 @@ export class FactorySimulation {
     return true;
   }
 
+  private hasReservedInputs(cost: Inventory | undefined): boolean {
+    if (!cost) return true;
+
+    return Object.entries(cost).every(([item, amount]) => (this.inventory[item] ?? 0) >= amount && (this.reservedInventory[item] ?? 0) >= amount);
+  }
+
+  private consumeReserved(cost: Inventory | undefined): boolean {
+    if (!this.hasReservedInputs(cost)) return false;
+    if (!cost) return true;
+
+    Object.entries(cost).forEach(([item, amount]) => {
+      this.inventory[item] = Math.max(0, (this.inventory[item] ?? 0) - amount);
+      this.reservedInventory[item] = Math.max(0, (this.reservedInventory[item] ?? 0) - amount);
+    });
+
+    return true;
+  }
+
+  private reserve(cost: Inventory | undefined): void {
+    addInventory(this.reservedInventory, cost);
+  }
+
+  private releaseReservation(cost: Inventory | undefined): void {
+    if (!cost) return;
+
+    Object.entries(cost).forEach(([item, amount]) => {
+      this.reservedInventory[item] = Math.max(0, (this.reservedInventory[item] ?? 0) - amount);
+    });
+  }
+
+  private availableInventory(): Inventory {
+    return Object.fromEntries(Object.entries(this.inventory).map(([item, amount]) => [item, this.availableItemCount(item)]));
+  }
+
+  private availableItemCount(item: string): number {
+    return Math.max(0, (this.inventory[item] ?? 0) - (this.reservedInventory[item] ?? 0));
+  }
+
   private produce(outputs: Inventory | undefined): void {
     if (!outputs) return;
 
@@ -407,4 +483,12 @@ export class FactorySimulation {
       this.inventory[item] = (this.inventory[item] ?? 0) + amount;
     });
   }
+}
+
+function addInventory(target: Inventory, source: Inventory | undefined): void {
+  if (!source) return;
+
+  Object.entries(source).forEach(([item, amount]) => {
+    target[item] = (target[item] ?? 0) + amount;
+  });
 }

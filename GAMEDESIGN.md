@@ -41,6 +41,8 @@ The active engine direction is Phaser 3. The game is fundamentally 2D/isometric 
 - A separate manual crafting page lets the player convert raw ore into ingots, ingots into plates, and plates into first machines/components.
 - Manual crafting is queue-based and takes time.
 - Manual crafting supports chain crafting: if the player has enough source materials for a recipe, clicking the target recipe queues prerequisite manual crafts first.
+- Manual crafting reserves every queued job input immediately, including future intermediate inputs in chain crafts, so reserved inventory cannot be double-spent by crafting, building placement, or machines.
+- Manual crafting jobs can be cancelled; cancelling a job also cancels later dependent jobs in that queue and refunds/release-reserves their inputs.
 - Manual crafting recipes should sort currently craftable or chain-craftable recipes above unavailable recipes.
 - Manual crafting page should support scrolling large recipe sets plus filtering by recipe name/ingredient text and recipe category.
 - All basic material recipes are tier 0 recipes and can be crafted manually, just slowly.
@@ -58,6 +60,8 @@ The active engine direction is Phaser 3. The game is fundamentally 2D/isometric 
 - The early power challenge is to build pump plus steam turbine support before the miner can run.
 - A manual generator should exist as an early bridge; the player can click it to generate power for a limited amount of time.
 - Each manual generator click produces 1A LV: 32 EU/t for 10 seconds.
+- Manual generator crank time buffers up to 60 seconds and additional clicks past that cap do nothing.
+- Prototype energy math treats one displayed second as 40 EU ticks, so a 32 EU/t generator produces 1280 EU per simulation second.
 - Remaining plates should be enough to craft initial item pipes and fluid pipes.
 - The player connects the machines with item/fluid pipes and uses the turbine for early power.
 - The player manually retrieves the first objective output from the bending machine UI.
@@ -104,7 +108,10 @@ The active engine direction is Phaser 3. The game is fundamentally 2D/isometric 
 - The player drags stored buildings from the build rail and drops them on empty hexes.
 - Deposits are selected first, then manually mined from the inspector.
 - The simulation ticks every second in the current prototype.
-- Power is stored globally for now.
+- Power is stored in placed generator batteries, not in the air; the current prototype still pools those generator batteries into one visible storage total until cable networks are implemented.
+- Each generator has a built-in battery sized to 30 seconds of its rated output; a 32 EU/t generator stores 38400 EU.
+- Energy hatches expose tiered throughput; LV energy input/output hatches move 32 EU/t.
+- LV energy cable exists as the starter cable item, but physical cable routing is still a prototype/data step rather than a placed network simulation.
 - Turbines generate power from steam or water placeholders.
 - Machines consume power and simple inventory inputs to produce outputs.
 - Parallel hatches increase cycles per tick in the current simplified model.
@@ -142,16 +149,20 @@ The active engine direction is Phaser 3. The game is fundamentally 2D/isometric 
 These are initial working recipes for the first objective. They can be rebalanced, but they define the intended component vocabulary.
 
 - Manual generator: 4 iron plates, 2 copper rods, 1 copper wire, 1 polished quartz.
-- Basic pump: 4 iron plates, 2 copper rods, 1 tin rotor, 1 rubber sheet.
+- Basic pump: 4 iron plates, 2 copper rods, 1 tin rotor, 1 copper pipe.
 - Steam turbine: 6 iron plates, 2 copper rods, 1 tin rotor, 2 copper wires.
 - Basic smelter: 8 iron plates, 1 copper wire, 1 polished quartz.
 - Bending machine: 6 iron plates, 2 copper rods, 2 iron screws, 1 polished quartz.
-- Basic distilling machine: 6 iron plates, 2 copper pipes, 1 polished quartz, 1 rubber sheet.
+- Basic distilling machine: 6 iron plates, 2 copper pipes, 1 polished quartz.
 - Basic centrifuge: 6 iron plates, 2 copper rods, 1 tin rotor, 1 polished quartz.
 - Basic solidifier: 5 iron plates, 2 tin plates, 1 copper pipe, 1 polished quartz.
 - Basic miner: 5 iron plates, 3 copper rods, 1 quartz.
 - Item pipe kit: 2 tin plates, 1 tin rod. Adds starter item-pipe capacity to logistics tiles.
-- Fluid pipe kit: 2 copper plates, 1 rubber sheet. Adds starter fluid-pipe capacity to logistics tiles.
+- Fluid pipe kit: 2 copper plates, 1 copper pipe. Adds starter fluid-pipe capacity to logistics tiles.
+- LV energy cable: 2 copper wires, 1 tin plate. Carries 32 EU/t in the starter prototype.
+- Bronze item hatches use bronze plates, bronze screws, and tin item pipes.
+- Bronze fluid hatches use bronze plates, bronze screws, and copper fluid pipes.
+- LV energy hatches use bronze plates, copper wires, and polished quartz.
 - Low-level circuit: 3 bronze plates, 1 polished quartz, 1 rubber sheet.
 - Tin rotor: 2 tin plates, 1 tin rod, 1 tin screw.
 - Copper pipe: 2 copper plates.
@@ -228,6 +239,8 @@ These are initial working recipes for the first objective. They can be rebalance
 - Round-robin and closest-target routing modes are both available at game start.
 - Different item pipes have different item transfer-per-second rates.
 - Different fluid pipes have different fluid transfer-per-second rates.
+- Item pipes and fluid pipes are metal-specific items; iron, copper, tin, bronze, gold, nickel, zinc, and aluminum each define item and fluid pipe forms.
+- Pipes connect only to pipes with the same metal and same medium, so copper item pipes do not connect to tin item pipes or copper fluid pipes.
 - Fluid logistics follow the same general network/filter/range/rate model as item logistics.
 
 ## UI Direction

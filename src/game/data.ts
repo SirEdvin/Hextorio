@@ -70,7 +70,14 @@ export interface MachinePlacement extends AxialCoord {
 export type SlotGrid = Record<EdgeId, HatchTypeId[]>;
 export type Inventory = Record<string, number>;
 export type RecipeCategory = 'Material' | 'Component' | 'Machine' | 'Logistics' | 'Objective';
-export type MaterialForm = 'raw' | 'ore' | 'dust' | 'ingot' | 'plate' | 'rod' | 'screw' | 'wire' | 'pipe' | 'polished';
+export type MaterialForm = 'raw' | 'ore' | 'dust' | 'ingot' | 'plate' | 'rod' | 'screw' | 'wire' | 'pipe' | 'item_pipe' | 'fluid_pipe' | 'polished';
+
+export interface PipeStats {
+  medium: 'item' | 'fluid';
+  rate: number;
+  unit: string;
+  networkKey: string;
+}
 
 export interface MaterialSetDef {
   kind: 'material-set';
@@ -91,6 +98,7 @@ export interface MaterialDef {
   tier: number;
   base?: string;
   tags?: string[];
+  pipe?: PipeStats;
 }
 
 export interface ManualRecipeDef {
@@ -123,8 +131,24 @@ const FORM_SHORT: Record<MaterialForm, string> = {
   screw: 'S',
   wire: 'W',
   pipe: 'PI',
+  item_pipe: 'IP',
+  fluid_pipe: 'FP',
   polished: 'P',
 };
+
+const PIPE_RATES: Record<string, { item: number; fluid: number }> = {
+  iron: { item: 8, fluid: 120 },
+  copper: { item: 16, fluid: 240 },
+  tin: { item: 12, fluid: 160 },
+  bronze: { item: 24, fluid: 360 },
+  gold: { item: 36, fluid: 480 },
+  nickel: { item: 28, fluid: 420 },
+  zinc: { item: 20, fluid: 300 },
+  aluminum: { item: 44, fluid: 640 },
+};
+
+export const ENERGY_TICKS_PER_SECOND = 40;
+export const GENERATOR_BATTERY_SECONDS = 30;
 
 const MATERIAL_DEFINITIONS = materialData as unknown as MaterialSourceDef[];
 const MATERIAL_SETS = MATERIAL_DEFINITIONS.filter(isMaterialSet);
@@ -154,13 +178,29 @@ function materialForForm(set: MaterialSetDef, form: MaterialForm): MaterialDef {
     tier: set.tier,
     base: set.id,
     tags: set.tags,
+    pipe: pipeStats(set, form),
   };
 }
 
 function materialName(set: MaterialSetDef, form: MaterialForm): string {
   if (form === 'raw') return set.name;
   if (form === 'polished') return `Polished ${set.name}`;
+  if (form === 'item_pipe') return `${set.name} Item Pipe`;
+  if (form === 'fluid_pipe') return `${set.name} Fluid Pipe`;
   return `${set.name} ${titleCase(form)}`;
+}
+
+function pipeStats(set: MaterialSetDef, form: MaterialForm): PipeStats | undefined {
+  if (form !== 'item_pipe' && form !== 'fluid_pipe') return undefined;
+
+  const rates = PIPE_RATES[set.id] ?? { item: 10 + set.tier * 8, fluid: 160 + set.tier * 120 };
+  const medium = form === 'item_pipe' ? 'item' : 'fluid';
+  return {
+    medium,
+    rate: rates[medium],
+    unit: medium === 'item' ? 'items/s' : 'mB/s',
+    networkKey: `${set.id}:${medium}`,
+  };
 }
 
 function generateManualMaterialRecipes(sets: MaterialSetDef[]): ManualRecipeDef[] {
@@ -196,6 +236,14 @@ function generateManualMetalRecipes(set: MaterialSetDef): ManualRecipeDef[] {
 
   if (hasForms(set, 'plate', 'pipe')) {
     recipes.push(manualRecipe(`${set.id}_manual_pipe`, `Bend ${set.name} Pipe`, 'Component', 5, materialName(set, 'plate'), 2, materialName(set, 'pipe'), 1));
+  }
+
+  if (hasForms(set, 'plate', 'rod', 'item_pipe')) {
+    recipes.push(manualRecipeMulti(`${set.id}_manual_item_pipe`, `Assemble ${set.name} Item Pipes`, 'Logistics', 5, { [materialName(set, 'plate')]: 1, [materialName(set, 'rod')]: 1 }, { [materialName(set, 'item_pipe')]: 2 }));
+  }
+
+  if (hasForms(set, 'pipe', 'plate', 'fluid_pipe')) {
+    recipes.push(manualRecipeMulti(`${set.id}_manual_fluid_pipe`, `Assemble ${set.name} Fluid Pipes`, 'Logistics', 5, { [materialName(set, 'pipe')]: 1, [materialName(set, 'plate')]: 1 }, { [materialName(set, 'fluid_pipe')]: 2 }));
   }
 
   return recipes;
@@ -254,6 +302,17 @@ function manualRecipe(
   return { id, name, tier: 0, seconds, category, inputs: { [input]: inputAmount }, outputs: { [output]: outputAmount } };
 }
 
+function manualRecipeMulti(
+  id: string,
+  name: string,
+  category: RecipeCategory,
+  seconds: number,
+  inputs: Inventory,
+  outputs: Inventory,
+): ManualRecipeDef {
+  return { id, name, tier: 0, seconds, category, inputs, outputs };
+}
+
 function machineRecipe(
   id: string,
   machineId: MachineId,
@@ -302,31 +361,31 @@ export const HATCH_TYPES: Record<HatchTypeId, HatchTypeDef> = {
 };
 
 export const HATCH_LIBRARY: HatchLibraryEntry[] = [
-  { typeId: 'item_in', tier: 'Mk II', rate: '32/s' },
-  { typeId: 'item_out', tier: 'Mk II', rate: '32/s' },
-  { typeId: 'fluid_in', tier: 'Mk I', rate: '500 mB/t' },
-  { typeId: 'fluid_out', tier: 'Mk I', rate: '500 mB/t' },
+  { typeId: 'item_in', tier: 'Bronze', rate: '8 items' },
+  { typeId: 'item_out', tier: 'Bronze', rate: '8 items' },
+  { typeId: 'fluid_in', tier: 'Bronze', rate: '160 mB/s' },
+  { typeId: 'fluid_out', tier: 'Bronze', rate: '160 mB/s' },
   { typeId: 'me_link', tier: 'Mesh', rate: '8 ch' },
   { typeId: 'me_pattern', tier: 'Mesh', rate: '36 patterns' },
   { typeId: 'energy_in', tier: 'LV', rate: '32 EU/t' },
-  { typeId: 'energy_out', tier: 'MV', rate: '128 EU/t' },
+  { typeId: 'energy_out', tier: 'LV', rate: '32 EU/t' },
   { typeId: 'parallel', tier: '+1', rate: '+1 cycle/tick' },
   { typeId: 'upgrade', tier: 'OC-I', rate: 'Overclock x2' },
 ];
 
 export const MACHINES: Record<MachineId, MachineDef> = {
   manual_generator: { id: 'manual_generator', name: 'Manual Generator', tierLabel: 'LV', power: -32, family: 'power', description: 'Click-cranked LV bridge generator.' },
-  smelter: { id: 'smelter', name: 'Arc Smelter', tierLabel: 'Mk II', power: 64, family: 'processing', description: 'Reduces dusts into ingots and slag.' },
+  smelter: { id: 'smelter', name: 'Arc Smelter', tierLabel: 'Mk II', power: 32, family: 'processing', description: 'Reduces dusts into ingots and slag.' },
   macerator: { id: 'macerator', name: 'Macerator', tierLabel: 'Mk I', power: 32, family: 'processing', description: 'Grinds ore into high-yield dust.' },
   assembler: { id: 'assembler', name: 'Hex Assembler', tierLabel: 'Mk III', power: 96, family: 'processing', description: 'Combines parts from multiple hatches.' },
-  centrifuge: { id: 'centrifuge', name: 'Centrifuge', tierLabel: 'Mk II', power: 80, family: 'processing', description: 'Separates fluids and isotope byproducts.' },
-  distiller: { id: 'distiller', name: 'Basic Distiller', tierLabel: 'Mk I', power: 48, family: 'fluid', description: 'Distills oil into raw rubber fractions.' },
-  solidifier: { id: 'solidifier', name: 'Basic Solidifier', tierLabel: 'Mk I', power: 48, family: 'fluid', description: 'Casts rubber into sheets.' },
+  centrifuge: { id: 'centrifuge', name: 'Centrifuge', tierLabel: 'Mk II', power: 32, family: 'processing', description: 'Separates fluids and isotope byproducts.' },
+  distiller: { id: 'distiller', name: 'Basic Distiller', tierLabel: 'Mk I', power: 32, family: 'fluid', description: 'Distills oil into raw rubber fractions.' },
+  solidifier: { id: 'solidifier', name: 'Basic Solidifier', tierLabel: 'Mk I', power: 32, family: 'fluid', description: 'Casts rubber into sheets.' },
   reactor: { id: 'reactor', name: 'Chem Reactor', tierLabel: 'Mk II', power: 72, family: 'processing', description: 'Mixes fluids and items into compounds.' },
-  bender: { id: 'bender', name: 'Hydraulic Bender', tierLabel: 'Mk I', power: 48, family: 'processing', description: 'Bends ingots into plates.' },
+  bender: { id: 'bender', name: 'Hydraulic Bender', tierLabel: 'Mk I', power: 32, family: 'processing', description: 'Bends ingots into plates.' },
   rolling: { id: 'rolling', name: 'Rolling Mill', tierLabel: 'Mk II', power: 56, family: 'processing', description: 'Rolls ingots into thin sheets.' },
   orewasher: { id: 'orewasher', name: 'Ore Washer', tierLabel: 'Mk I', power: 24, family: 'fluid', description: 'Rinses crushed ore for cleaner yield.' },
-  drill: { id: 'drill', name: 'Rotary Drill', tierLabel: 'Mk I', power: 48, family: 'extraction', description: 'Mines ore from the tile beneath it.' },
+  drill: { id: 'drill', name: 'Rotary Drill', tierLabel: 'Mk I', power: 32, family: 'extraction', description: 'Mines ore from the tile beneath it.' },
   excavator: { id: 'excavator', name: 'Excavator', tierLabel: 'Mk II', power: 96, family: 'extraction', description: 'Strip-mines a broad mineral face.' },
   pump: { id: 'pump', name: 'Aquifer Pump', tierLabel: 'Mk I', power: 32, family: 'fluid', description: 'Pulls water and process fluids.' },
   controller: { id: 'controller', name: 'Mesh Controller', tierLabel: 'Q-Net', power: 0, family: 'network', description: 'Brain of a Hextorio Mesh network.' },
@@ -518,6 +577,7 @@ export function countHatches(slots: SlotGrid | undefined, hatchType: HatchTypeId
 }
 
 const ENERGY_TIER_MAP: Record<string, number> = { LV: 1, MV: 2, HV: 3, EV: 4, IV: 5 };
+const ENERGY_TIER_RATES: Record<string, number> = { LV: 32, MV: 128, HV: 512, EV: 2048, IV: 8192 };
 
 export function resolveTier(slots: SlotGrid | undefined): number {
   if (!slots) return 0;
@@ -534,4 +594,19 @@ export function resolveTier(slots: SlotGrid | undefined): number {
   }
 
   return maxTier;
+}
+
+export function resolveEnergyRate(slots: SlotGrid | undefined, hatchType: 'energy_in' | 'energy_out'): number {
+  if (!slots) return 0;
+
+  const libraryEntry = HATCH_LIBRARY.find((entry) => entry.typeId === hatchType);
+  const tierRate = ENERGY_TIER_RATES[libraryEntry?.tier ?? 'LV'] ?? ENERGY_TIER_RATES.LV;
+
+  return EDGES.reduce((total, edge) => {
+    return total + (slots[edge.id] ?? []).filter((typeId) => typeId === hatchType).length * tierRate;
+  }, 0);
+}
+
+export function generatorBatteryCapacity(powerPerTick: number): number {
+  return Math.abs(powerPerTick) * ENERGY_TICKS_PER_SECOND * GENERATOR_BATTERY_SECONDS;
 }
