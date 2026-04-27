@@ -42,9 +42,11 @@ export interface PowerGridSnapshot {
   id: string;
   label: string;
   keys: string[];
+  endpoints: string[];
   stored: number;
   capacity: number;
   machineCount: number;
+  endpointCount: number;
   cableSegments: number;
 }
 
@@ -385,8 +387,7 @@ export class FactorySimulation {
     this.syncMachineStates(placements, slotsByKey);
     this.updatePowerTotals();
     const powerGrids = this.computePowerGrids(placements, slotsByKey, energyLinks);
-    const gridPowerStored = powerGrids.reduce((total, grid) => total + grid.stored, 0);
-    const gridPowerCapacity = powerGrids.reduce((total, grid) => total + grid.capacity, 0);
+    const powerTotals = this.computePowerTotals(placements, slotsByKey);
     const meshChannelsCapacity = this.computeMeshChannelsCapacity(placements);
     const meshChannelsUsed = meshChannelsCapacity === 0 ? 0 : Math.min(this.computeMeshChannelsUsed(placements), meshChannelsCapacity);
     const storageSlotsCapacity = this.computeStorageSlotsCapacity(placements);
@@ -399,8 +400,8 @@ export class FactorySimulation {
       reservedInventory: Object.entries(this.reservedInventory)
         .filter(([, value]) => value > 0)
         .sort(([a], [b]) => a.localeCompare(b)),
-      powerStored: gridPowerStored,
-      powerCapacity: gridPowerCapacity,
+      powerStored: powerTotals.stored,
+      powerCapacity: powerTotals.capacity,
       powerGrids,
       machineStates: Object.fromEntries(placements.map((placement) => [hexKey(placement), this.snapshotMachineState(placement, this.ensureMachineState(placement, slotsByKey.get(hexKey(placement))))])),
       runningLastTick: this.runningLastTick,
@@ -1084,91 +1085,118 @@ export class FactorySimulation {
     this.powerCapacity = capacity;
   }
 
+  private computePowerTotals(placements: MachinePlacement[], slotsByKey: Map<string, SlotGrid>): { stored: number; capacity: number } {
+    let stored = 0;
+    let capacity = 0;
+    placements.forEach((placement) => {
+      const key = hexKey(placement);
+      const state = this.ensureMachineState(placement, slotsByKey.get(key));
+      if (state.machineId === 'battery_buffer') {
+        stored += state.internalEnergy;
+        capacity += BATTERY_BUFFER_CAPACITY;
+        return;
+      }
+
+      Object.values(state.hatches).forEach((hatch) => {
+        if (!isEnergyHatch(hatch.typeId)) return;
+        stored += hatch.stored;
+        capacity += hatch.capacity;
+      });
+    });
+    return { stored, capacity };
+  }
+
   private computePowerGrids(placements: MachinePlacement[], slotsByKey: Map<string, SlotGrid>, energyLinks: EnergyLink[]): PowerGridSnapshot[] {
     const placementByKey = new Map(placements.map((placement) => [hexKey(placement), placement]));
-    const gridHatches = new Set<string>();
-    const gridBatteries = new Set<string>();
+    const linkedEndpoints = new Set<string>();
     const grids: PowerGridSnapshot[] = [];
     const visited = new Set<string>();
 
     const adjacency = new Map<string, Set<string>>();
+    const endpointById = new Map<string, EnergyLink['output']>();
+    const endpointTypeById = new Map<string, 'energy_in' | 'energy_out'>();
     energyLinks.forEach((link) => {
-      const outputLinks = adjacency.get(link.output.key) ?? new Set<string>();
-      const inputLinks = adjacency.get(link.input.key) ?? new Set<string>();
-      outputLinks.add(link.input.key);
-      inputLinks.add(link.output.key);
-      adjacency.set(link.output.key, outputLinks);
-      adjacency.set(link.input.key, inputLinks);
+      const outputId = hatchEndpointId(link.output);
+      const inputId = hatchEndpointId(link.input);
+      const outputLinks = adjacency.get(outputId) ?? new Set<string>();
+      const inputLinks = adjacency.get(inputId) ?? new Set<string>();
+      outputLinks.add(inputId);
+      inputLinks.add(outputId);
+      adjacency.set(outputId, outputLinks);
+      adjacency.set(inputId, inputLinks);
+      endpointById.set(outputId, link.output);
+      endpointById.set(inputId, link.input);
+      endpointTypeById.set(outputId, 'energy_out');
+      endpointTypeById.set(inputId, 'energy_in');
+      linkedEndpoints.add(outputId);
+      linkedEndpoints.add(inputId);
     });
 
-    [...adjacency.keys()].forEach((startKey) => {
-      if (visited.has(startKey)) return;
-      const component = collectMachineComponent(startKey, adjacency, visited);
+    [...adjacency.keys()].sort().forEach((startEndpointId) => {
+      if (visited.has(startEndpointId)) return;
+      const component = collectEndpointComponent(startEndpointId, adjacency, visited);
       const machineKeys = new Set<string>();
+      const endpointLabels: string[] = [];
+      const countedBatteries = new Set<string>();
       let stored = 0;
       let capacity = 0;
 
-      energyLinks.filter((link) => component.has(link.output.key) || component.has(link.input.key)).forEach((link) => {
-        [link.output, link.input].forEach((endpoint) => {
-          const placement = placementByKey.get(endpoint.key);
-          if (!placement) return;
-          const slots = slotsByKey.get(endpoint.key);
-          const state = this.ensureMachineState(placement, slots);
-          machineKeys.add(endpoint.key);
-          if (state.machineId === 'battery_buffer') {
-            if (gridBatteries.has(endpoint.key)) return;
-            stored += state.internalEnergy;
-            capacity += BATTERY_BUFFER_CAPACITY;
-            gridBatteries.add(endpoint.key);
-            return;
-          }
-          const hatch = this.getHatchAt(endpoint.key, slots, endpoint === link.output ? 'energy_out' : 'energy_in', endpoint.edgeId, endpoint.slotIndex);
-          if (!hatch || gridHatches.has(`${endpoint.key}:${hatch.id}`)) return;
-          stored += hatch.stored;
-          capacity += hatch.capacity;
-          gridHatches.add(`${endpoint.key}:${hatch.id}`);
-        });
+      [...component].sort().forEach((endpointId) => {
+        const endpoint = endpointById.get(endpointId);
+        const hatchType = endpointTypeById.get(endpointId);
+        if (!endpoint || !hatchType) return;
+        const placement = placementByKey.get(endpoint.key);
+        if (!placement) return;
+        const slots = slotsByKey.get(endpoint.key);
+        const state = this.ensureMachineState(placement, slots);
+        machineKeys.add(endpoint.key);
+        endpointLabels.push(describeHatchEndpoint(endpoint, placement));
+        if (state.machineId === 'battery_buffer') {
+          if (countedBatteries.has(endpoint.key)) return;
+          stored += state.internalEnergy;
+          capacity += BATTERY_BUFFER_CAPACITY;
+          countedBatteries.add(endpoint.key);
+          return;
+        }
+        const hatch = this.getHatchAt(endpoint.key, slots, hatchType, endpoint.edgeId, endpoint.slotIndex);
+        if (!hatch) return;
+        stored += hatch.stored;
+        capacity += hatch.capacity;
       });
 
-      if (capacity <= 0 && energyLinks.length <= 0) return;
+      const segments = energyLinks.filter((link) => component.has(hatchEndpointId(link.output)) && component.has(hatchEndpointId(link.input))).length;
       const index = grids.length + 1;
       grids.push({
         id: `grid:${index}`,
         label: `Grid ${index}`,
-        keys: [...component].sort(),
+        keys: [...machineKeys].sort(),
+        endpoints: endpointLabels,
         stored,
         capacity,
         machineCount: machineKeys.size,
-        cableSegments: energyLinks.filter((link) => component.has(link.output.key) || component.has(link.input.key)).length,
+        endpointCount: component.size,
+        cableSegments: segments,
       });
     });
 
     placements.forEach((placement) => {
       const key = hexKey(placement);
       const state = this.ensureMachineState(placement, slotsByKey.get(key));
-      if (state.machineId === 'battery_buffer') {
-        if (gridBatteries.has(key)) return;
+      Object.values(state.hatches).filter((hatch) => isEnergyHatch(hatch.typeId)).forEach((hatch) => {
+        const endpoint = { key, edgeId: hatch.edgeId, slotIndex: hatch.slotIndex };
+        const endpointId = hatchEndpointId(endpoint);
+        if (linkedEndpoints.has(endpointId)) return;
         grids.push({
-          id: `local:${key}`,
+          id: `local:${endpointId}`,
           label: `Local ${MACHINES[placement.machineId].name}`,
           keys: [key],
-          stored: state.internalEnergy,
-          capacity: BATTERY_BUFFER_CAPACITY,
+          endpoints: [describeHatchEndpoint(endpoint, placement)],
+          stored: state.machineId === 'battery_buffer' ? state.internalEnergy : hatch.stored,
+          capacity: state.machineId === 'battery_buffer' ? BATTERY_BUFFER_CAPACITY : hatch.capacity,
           machineCount: 1,
+          endpointCount: 1,
           cableSegments: 0,
         });
-        return;
-      }
-      const localHatches = Object.values(state.hatches).filter((hatch) => isEnergyHatch(hatch.typeId) && !gridHatches.has(`${key}:${hatch.id}`));
-      if (localHatches.length === 0) return;
-      grids.push({
-        id: `local:${key}`,
-        label: `Local ${MACHINES[placement.machineId].name}`,
-        keys: [key],
-        stored: localHatches.reduce((total, hatch) => total + hatch.stored, 0),
-        capacity: localHatches.reduce((total, hatch) => total + hatch.capacity, 0),
-        machineCount: 1,
-        cableSegments: 0,
       });
     });
 
@@ -1374,7 +1402,7 @@ function recipeSnapshotForPlacement(placement: MachinePlacement, state: MachineR
   return null;
 }
 
-function collectMachineComponent(startKey: string, adjacency: Map<string, Set<string>>, visited: Set<string>): Set<string> {
+function collectEndpointComponent(startKey: string, adjacency: Map<string, Set<string>>, visited: Set<string>): Set<string> {
   const component = new Set<string>();
   const queue = [startKey];
   visited.add(startKey);
@@ -1389,6 +1417,14 @@ function collectMachineComponent(startKey: string, adjacency: Map<string, Set<st
     });
   }
   return component;
+}
+
+function hatchEndpointId(endpoint: EnergyLink['output']): string {
+  return `${endpoint.key}:${endpoint.edgeId}:${endpoint.slotIndex}`;
+}
+
+function describeHatchEndpoint(endpoint: EnergyLink['output'], placement: MachinePlacement): string {
+  return `${MACHINES[placement.machineId].name} ${endpoint.edgeId}/${endpoint.slotIndex + 1} (${endpoint.key})`;
 }
 
 function pumpFluidForPlacement(placement: MachinePlacement): string | null {

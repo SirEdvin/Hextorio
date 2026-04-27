@@ -1553,16 +1553,21 @@ export class GameScene extends Phaser.Scene {
   private getLogisticsSummary(): LogisticsSummary {
     const machineKeys = new Set(this.placements.map((placement) => hexKey(placement)));
     const connectorKeys = new Set<string>();
+    const connectorEndpoints = new Set<string>();
     const pipeSegmentsByItem = new Map<string, number>();
 
     this.energyLinks.forEach((link) => {
       connectorKeys.add(link.output.key);
       connectorKeys.add(link.input.key);
+      connectorEndpoints.add(hatchEndpointId(link.output));
+      connectorEndpoints.add(hatchEndpointId(link.input));
     });
 
     this.pipeLinks.forEach((link) => {
       connectorKeys.add(link.output.key);
       connectorKeys.add(link.input.key);
+      connectorEndpoints.add(hatchEndpointId(link.output));
+      connectorEndpoints.add(hatchEndpointId(link.input));
       pipeSegmentsByItem.set(link.pipeItem, (pipeSegmentsByItem.get(link.pipeItem) ?? 0) + 1);
     });
 
@@ -1583,6 +1588,7 @@ export class GameScene extends Phaser.Scene {
     return {
       connectorTiles: 0,
       machineConnectorTiles: [...connectorKeys].filter((key) => machineKeys.has(key)).length,
+      linkedEndpoints: connectorEndpoints.size,
       energySegments: this.energyLinks.length,
       energyNetworks: this.countEnergyNetworks(),
       pipeSegments: pipeNetworks.reduce((total, pipe) => total + pipe.segments, 0),
@@ -1604,27 +1610,36 @@ export class GameScene extends Phaser.Scene {
 
     return [...linksByItem.entries()].flatMap(([item, links]) => {
       const adjacency = new Map<string, Set<string>>();
+      const endpointById = new Map<string, EnergyLink['output']>();
       links.forEach((link) => {
-        const outputLinks = adjacency.get(link.output.key) ?? new Set<string>();
-        const inputLinks = adjacency.get(link.input.key) ?? new Set<string>();
-        outputLinks.add(link.input.key);
-        inputLinks.add(link.output.key);
-        adjacency.set(link.output.key, outputLinks);
-        adjacency.set(link.input.key, inputLinks);
+        const outputId = hatchEndpointId(link.output);
+        const inputId = hatchEndpointId(link.input);
+        const outputLinks = adjacency.get(outputId) ?? new Set<string>();
+        const inputLinks = adjacency.get(inputId) ?? new Set<string>();
+        outputLinks.add(inputId);
+        inputLinks.add(outputId);
+        adjacency.set(outputId, outputLinks);
+        adjacency.set(inputId, inputLinks);
+        endpointById.set(outputId, link.output);
+        endpointById.set(inputId, link.input);
       });
 
       const pipe = MATERIAL_BY_NAME[item]?.pipe;
       const details: LogisticsSummary['pipeNetworkDetails'] = [];
       const visited = new Set<string>();
-      [...adjacency.keys()].sort().forEach((startKey) => {
-        if (visited.has(startKey)) return;
-        const component = collectLinkedMachineComponent(startKey, adjacency, visited);
-        const segments = links.filter((link) => component.has(link.output.key) && component.has(link.input.key)).length;
-        const machines = [...component]
+      [...adjacency.keys()].sort().forEach((startEndpointId) => {
+        if (visited.has(startEndpointId)) return;
+        const component = collectLinkedEndpointComponent(startEndpointId, adjacency, visited);
+        const segments = links.filter((link) => component.has(hatchEndpointId(link.output)) && component.has(hatchEndpointId(link.input))).length;
+        const machineKeys = new Set<string>();
+        const endpoints = [...component]
           .sort()
-          .map((key) => {
-            const placement = placementByKey.get(key);
-            return placement ? `${MACHINES[placement.machineId].name} (${key})` : key;
+          .map((endpointId) => {
+            const endpoint = endpointById.get(endpointId);
+            if (!endpoint) return endpointId;
+            const placement = placementByKey.get(endpoint.key);
+            if (placement) machineKeys.add(endpoint.key);
+            return placement ? describeHatchEndpoint(endpoint, placement) : endpointId;
           });
         details.push({
           id: `${item}:${details.length + 1}`,
@@ -1633,7 +1648,9 @@ export class GameScene extends Phaser.Scene {
           rate: pipe?.rate ?? 0,
           unit: pipe?.unit ?? 'items/s',
           segments,
-          machines,
+          endpoints,
+          machineCount: machineKeys.size,
+          endpointCount: component.size,
         });
       });
       return details;
@@ -1641,11 +1658,11 @@ export class GameScene extends Phaser.Scene {
   }
 
   private countEnergyNetworks(): number {
-    return countMachineLinkNetworks(this.energyLinks);
+    return countEndpointLinkNetworks(this.energyLinks);
   }
 
   private countPipeNetworks(pipeItem: string): number {
-    return countMachineLinkNetworks(this.pipeLinks.filter((link) => link.pipeItem === pipeItem));
+    return countEndpointLinkNetworks(this.pipeLinks.filter((link) => link.pipeItem === pipeItem));
   }
 
   private getViewWindow(): ViewWindow {
@@ -1904,19 +1921,29 @@ function sameHatchEndpoint(first: EnergyLink['output'], second: EnergyLink['outp
   return first.key === second.key && first.edgeId === second.edgeId && first.slotIndex === second.slotIndex;
 }
 
+function hatchEndpointId(endpoint: EnergyLink['output']): string {
+  return `${endpoint.key}:${endpoint.edgeId}:${endpoint.slotIndex}`;
+}
+
+function describeHatchEndpoint(endpoint: EnergyLink['output'], placement: MachinePlacement): string {
+  return `${MACHINES[placement.machineId].name} ${endpoint.edgeId}/${endpoint.slotIndex + 1} (${endpoint.key})`;
+}
+
 function linkTouchesMachine(link: EnergyLink, machineKey: string): boolean {
   return link.output.key === machineKey || link.input.key === machineKey;
 }
 
-function countMachineLinkNetworks(links: EnergyLink[]): number {
+function countEndpointLinkNetworks(links: EnergyLink[]): number {
   const adjacency = new Map<string, Set<string>>();
   links.forEach((link) => {
-    const outputLinks = adjacency.get(link.output.key) ?? new Set<string>();
-    const inputLinks = adjacency.get(link.input.key) ?? new Set<string>();
-    outputLinks.add(link.input.key);
-    inputLinks.add(link.output.key);
-    adjacency.set(link.output.key, outputLinks);
-    adjacency.set(link.input.key, inputLinks);
+    const outputId = hatchEndpointId(link.output);
+    const inputId = hatchEndpointId(link.input);
+    const outputLinks = adjacency.get(outputId) ?? new Set<string>();
+    const inputLinks = adjacency.get(inputId) ?? new Set<string>();
+    outputLinks.add(inputId);
+    inputLinks.add(outputId);
+    adjacency.set(outputId, outputLinks);
+    adjacency.set(inputId, inputLinks);
   });
 
   const visited = new Set<string>();
@@ -1939,7 +1966,7 @@ function countMachineLinkNetworks(links: EnergyLink[]): number {
   return networks;
 }
 
-function collectLinkedMachineComponent(startKey: string, adjacency: Map<string, Set<string>>, visited: Set<string>): Set<string> {
+function collectLinkedEndpointComponent(startKey: string, adjacency: Map<string, Set<string>>, visited: Set<string>): Set<string> {
   const component = new Set<string>();
   const queue = [startKey];
   visited.add(startKey);

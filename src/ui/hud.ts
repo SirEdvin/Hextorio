@@ -34,12 +34,15 @@ export interface LogisticsNetworkDetail {
   rate: number;
   unit: string;
   segments: number;
-  machines: string[];
+  endpoints: string[];
+  machineCount: number;
+  endpointCount: number;
 }
 
 export interface LogisticsSummary {
   connectorTiles: number;
   machineConnectorTiles: number;
+  linkedEndpoints: number;
   energySegments: number;
   energyNetworks: number;
   pipeSegments: number;
@@ -580,9 +583,9 @@ export class HudController {
       const percent = Math.round((grid.stored / Math.max(1, grid.capacity)) * 100);
       return `
         <article class="network-detail-card energy">
-          <div><b>${escapeHtml(grid.label)}</b><em>${grid.machineCount} machine${grid.machineCount === 1 ? '' : 's'} | ${grid.cableSegments} link${grid.cableSegments === 1 ? '' : 's'}</em></div>
+          <div><b>${escapeHtml(grid.label)}</b><em>${grid.endpointCount} endpoint${grid.endpointCount === 1 ? '' : 's'} | ${grid.cableSegments} link${grid.cableSegments === 1 ? '' : 's'}</em></div>
           <span>${Math.round(grid.stored)} / ${grid.capacity} EU (${percent}%)</span>
-          <p>${grid.keys.map((key) => escapeHtml(key)).join(' -> ')}</p>
+          <p>${grid.endpoints.map((endpoint) => escapeHtml(endpoint)).join(' -> ')}</p>
         </article>
       `;
     }).join('');
@@ -590,9 +593,9 @@ export class HudController {
       const networkIndex = network.id.split(':').pop() ?? '1';
       return `
         <article class="network-detail-card ${network.medium}">
-          <div><b>${escapeHtml(network.item)} #${escapeHtml(networkIndex)}</b><em>${network.segments} link${network.segments === 1 ? '' : 's'} | ${network.rate} ${escapeHtml(network.unit)}</em></div>
-          <span>${escapeHtml(network.medium)} network</span>
-          <p>${network.machines.map((machine) => escapeHtml(machine)).join(' -> ')}</p>
+          <div><b>${escapeHtml(network.item)} #${escapeHtml(networkIndex)}</b><em>${network.endpointCount} endpoint${network.endpointCount === 1 ? '' : 's'} | ${network.segments} link${network.segments === 1 ? '' : 's'}</em></div>
+          <span>${escapeHtml(network.medium)} network | ${network.rate} ${escapeHtml(network.unit)}</span>
+          <p>${network.endpoints.map((endpoint) => escapeHtml(endpoint)).join(' -> ')}</p>
         </article>
       `;
     }).join('');
@@ -611,9 +614,9 @@ export class HudController {
             <article class="logistics-stat-card energy"><span>Energy Cable</span><b>${summary.energySegments}</b><em>${summary.energyNetworks} network${summary.energyNetworks === 1 ? '' : 's'}</em></article>
             <article class="logistics-stat-card item"><span>Item Pipe</span><b>${summary.itemPipeSegments}</b><em>${summary.pipeNetworks.filter((pipe) => pipe.medium === 'item').length} item pipe type${summary.pipeNetworks.filter((pipe) => pipe.medium === 'item').length === 1 ? '' : 's'}</em></article>
             <article class="logistics-stat-card fluid"><span>Fluid Pipe</span><b>${summary.fluidPipeSegments}</b><em>${summary.pipeNetworks.filter((pipe) => pipe.medium === 'fluid').length} fluid pipe type${summary.pipeNetworks.filter((pipe) => pipe.medium === 'fluid').length === 1 ? '' : 's'}</em></article>
-            <article class="logistics-stat-card blocked"><span>Linked Machines</span><b>${summary.machineConnectorTiles}</b><em>0 blocked world tiles</em></article>
+            <article class="logistics-stat-card blocked"><span>Linked Endpoints</span><b>${summary.linkedEndpoints}</b><em>${summary.machineConnectorTiles} machine${summary.machineConnectorTiles === 1 ? '' : 's'} | 0 blocked tiles</em></article>
           </div>
-          <section class="logistics-section">
+          <section class="logistics-section connector-inventory">
             <div class="panel-title"><span>Connector Inventory</span><em>select tools</em></div>
             ${this.renderConnectionTools(state)}
             <p class="logistics-help">Select a connector here, switch to the World tab, then drag directly between matching hatch endpoints. Drag the same pair again to remove that direct link. Hotkeys: 1 Build, 2 Energy, 3 Items, 4 Fluids.</p>

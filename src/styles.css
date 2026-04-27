@@ -420,16 +420,18 @@ button { font: inherit; }
 
 .logistics-dashboard {
   display: grid;
-  grid-template-columns: minmax(240px, 0.8fr) minmax(320px, 1fr);
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  align-content: start;
   gap: 12px;
   min-height: 0;
   overflow: auto;
+  padding-right: 4px;
 }
 
 .logistics-stat-grid {
   display: grid;
   grid-column: 1 / -1;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: 10px;
 }
 
@@ -470,11 +472,19 @@ button { font: inherit; }
 .logistics-stat-card.blocked { border-color: rgba(157, 99, 217, 0.34); background: #f7efff; }
 
 .logistics-section {
+  grid-column: span 6;
   min-height: 0;
+  min-width: 0;
   padding: 14px;
   border: 1px solid var(--rail-line);
   border-radius: 12px;
   background: rgba(251, 244, 232, 0.78);
+  overflow: hidden;
+}
+
+.connector-inventory,
+.simulation-scope {
+  grid-column: 1 / -1;
 }
 
 .logistics-page .connection-tools .panel-title {
@@ -494,6 +504,7 @@ button { font: inherit; }
 .network-list {
   display: flex;
   flex-direction: column;
+  min-width: 0;
   overflow: hidden;
 }
 
@@ -536,6 +547,7 @@ button { font: inherit; }
 .network-detail-list {
   display: flex;
   min-height: 0;
+  min-width: 0;
   flex-direction: column;
   gap: 8px;
 }
@@ -543,6 +555,7 @@ button { font: inherit; }
 .network-detail-card {
   display: grid;
   gap: 6px;
+  min-width: 0;
   padding: 10px 11px;
   border: 1px solid rgba(44, 37, 29, 0.1);
   border-radius: 9px;
@@ -554,12 +567,20 @@ button { font: inherit; }
 .network-detail-card.fluid { border-color: rgba(74, 155, 194, 0.34); }
 
 .network-detail-card div {
-  display: flex;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 10px;
+  align-items: start;
+  min-width: 0;
 }
 
-.network-detail-card b { color: var(--ink); }
+.network-detail-card b {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
 .network-detail-card em,
 .network-detail-card span,
@@ -568,6 +589,7 @@ button { font: inherit; }
   color: var(--ink-2);
   font-size: 11px;
   line-height: 1.35;
+  overflow-wrap: anywhere;
 }
 
 .network-detail-card em,
@@ -575,8 +597,9 @@ button { font: inherit; }
   font-family: var(--font-mono);
 }
 
-.simulation-scope {
-  grid-column: 1 / -1;
+.network-detail-card em {
+  text-align: right;
+  white-space: nowrap;
 }
 
 .page-title {
@@ -1717,6 +1740,9 @@ button.slot-chip {
   .inspector-panel { max-height: 220px; border-left: 0; border-top: 1px solid var(--rail-line); }
   .crafting-page, .logistics-page, .qol-page { grid-column: 1; grid-row: 2; padding: 12px; border-left: 0; }
   .logistics-dashboard, .logistics-stat-grid, .qol-dashboard { grid-template-columns: 1fr; }
+  .logistics-section, .connector-inventory, .simulation-scope { grid-column: 1; }
+  .network-detail-card div { grid-template-columns: 1fr; }
+  .network-detail-card em { text-align: left; white-space: normal; }
   .recipe-filter-panel { grid-template-columns: 1fr; }
   .recipe-category-tabs { justify-content: flex-start; }
   .crafting-page .craft-grid { grid-template-columns: 1fr; }
