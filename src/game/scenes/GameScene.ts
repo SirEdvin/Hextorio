@@ -1589,7 +1589,55 @@ export class GameScene extends Phaser.Scene {
       itemPipeSegments: pipeNetworks.filter((pipe) => pipe.medium === 'item').reduce((total, pipe) => total + pipe.segments, 0),
       fluidPipeSegments: pipeNetworks.filter((pipe) => pipe.medium === 'fluid').reduce((total, pipe) => total + pipe.segments, 0),
       pipeNetworks,
+      pipeNetworkDetails: this.getPipeNetworkDetails(),
     };
+  }
+
+  private getPipeNetworkDetails(): LogisticsSummary['pipeNetworkDetails'] {
+    const placementByKey = new Map(this.placements.map((placement) => [hexKey(placement), placement]));
+    const linksByItem = new Map<string, PipeLink[]>();
+    this.pipeLinks.forEach((link) => {
+      const links = linksByItem.get(link.pipeItem) ?? [];
+      links.push(link);
+      linksByItem.set(link.pipeItem, links);
+    });
+
+    return [...linksByItem.entries()].flatMap(([item, links]) => {
+      const adjacency = new Map<string, Set<string>>();
+      links.forEach((link) => {
+        const outputLinks = adjacency.get(link.output.key) ?? new Set<string>();
+        const inputLinks = adjacency.get(link.input.key) ?? new Set<string>();
+        outputLinks.add(link.input.key);
+        inputLinks.add(link.output.key);
+        adjacency.set(link.output.key, outputLinks);
+        adjacency.set(link.input.key, inputLinks);
+      });
+
+      const pipe = MATERIAL_BY_NAME[item]?.pipe;
+      const details: LogisticsSummary['pipeNetworkDetails'] = [];
+      const visited = new Set<string>();
+      [...adjacency.keys()].sort().forEach((startKey) => {
+        if (visited.has(startKey)) return;
+        const component = collectLinkedMachineComponent(startKey, adjacency, visited);
+        const segments = links.filter((link) => component.has(link.output.key) && component.has(link.input.key)).length;
+        const machines = [...component]
+          .sort()
+          .map((key) => {
+            const placement = placementByKey.get(key);
+            return placement ? `${MACHINES[placement.machineId].name} (${key})` : key;
+          });
+        details.push({
+          id: `${item}:${details.length + 1}`,
+          item,
+          medium: pipe?.medium ?? 'item',
+          rate: pipe?.rate ?? 0,
+          unit: pipe?.unit ?? 'items/s',
+          segments,
+          machines,
+        });
+      });
+      return details;
+    }).sort((a, b) => a.medium.localeCompare(b.medium) || a.item.localeCompare(b.item) || a.id.localeCompare(b.id));
   }
 
   private countEnergyNetworks(): number {
@@ -1889,6 +1937,23 @@ function countMachineLinkNetworks(links: EnergyLink[]): number {
     }
   });
   return networks;
+}
+
+function collectLinkedMachineComponent(startKey: string, adjacency: Map<string, Set<string>>, visited: Set<string>): Set<string> {
+  const component = new Set<string>();
+  const queue = [startKey];
+  visited.add(startKey);
+  while (queue.length > 0) {
+    const key = queue.shift();
+    if (!key) break;
+    component.add(key);
+    adjacency.get(key)?.forEach((nextKey) => {
+      if (visited.has(nextKey)) return;
+      visited.add(nextKey);
+      queue.push(nextKey);
+    });
+  }
+  return component;
 }
 
 function pointOnLinkRoute(route: LinkPoint[], progress: number): LinkPoint {

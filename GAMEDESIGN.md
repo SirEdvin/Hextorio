@@ -120,7 +120,7 @@ The active engine direction is Phaser 3. The game is fundamentally 2D/isometric 
 - The player can inspect tiles, deposits, and machines.
 - The player drags stored buildings from the build rail and drops them on empty hexes.
 - Deposits are selected first, then manually mined from the inspector.
-- The simulation ticks every second in the current prototype.
+- The simulation ticks every second for all placed machines in the current prototype, independent of camera/render distance.
 - The current test scope starts with two manual generators, rotary drill/basic miner, pump, steam turbine, storage container, storage tank, battery buffer, smelter, bending machine, starter hatches, 64 LV energy cables, 64 tin item pipes, and 64 copper fluid pipes so power/logistics overlays can be tested quickly.
 - Power is stored in installed energy hatches, not in the air or in machine bodies; there is no global electricity buffer.
 - LV energy input/output hatches store 38400 EU and move 32 EU/t.
@@ -132,7 +132,7 @@ The active engine direction is Phaser 3. The game is fundamentally 2D/isometric 
 - Returning a machine removes any direct cable or pipe links attached to it and returns those connector items to workshop storage.
 - Overlay hotkeys are 1 for Build, 2 for Energy, 3 for Item Logistics, and 4 for Fluid Logistics.
 - Energy overlays show energy hatches, item logistics overlays show item hatches, and fluid logistics overlays show fluid hatches.
-- The Logistics tab summarizes connector inventory, direct cable/pipe links, linked machine counts, and current network counts.
+- The Logistics tab summarizes connector inventory, direct cable/pipe links, linked machine counts, current network counts, detailed energy grids, pipe-network components, and the global simulation scope.
 - The QoL tab appears immediately after Logistics and contains optional setup helpers.
 - Auto-install sensible hatches is a QoL setting: newly placed non-fixed-hatch machines consume available hatch items to install role-appropriate hatches such as drill EU input plus item output, pump EU input plus fluid output, and turbine item/fluid inputs plus EU output.
 - Overlay hatch endpoints are drawn closer to their owning machine than the normal hatch wheel so opposing hatches on neighboring machines do not overlap during selection.
@@ -146,6 +146,7 @@ The active engine direction is Phaser 3. The game is fundamentally 2D/isometric 
 - The rotary drill requires an energy input hatch and an item output hatch; it drains 8 EU/t from input hatches and stores mined output in item output hatches.
 - Pumps require an energy input hatch and fluid output hatch; water-tile pumps produce Water and oil-deposit pumps produce Oil.
 - Steam turbines require item input, fluid input, and energy output hatches; one Coal fuels 4 seconds, each second consumes 250 mB Water and produces 32 EU/t.
+- Machine inspectors show an active recipe/IO card for implemented producers and buffers, including drill deposit output, pump fluid output, and steam turbine water/coal/EU conversion.
 - Machines consume power and simple inventory inputs to produce outputs.
 - Parallel hatches increase cycles per tick in the current simplified model.
 - Storage Container, Storage Tank, and Battery Buffer are fixed-hatch routing machines for early item, fluid, and EU buffering.

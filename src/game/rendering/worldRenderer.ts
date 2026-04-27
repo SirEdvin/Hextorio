@@ -488,22 +488,9 @@ function drawMachineRig(graphics: Phaser.GameObjects.Graphics, x: number, y: num
           graphics.fillEllipse(smokeX, smokeY, 10 + i * 1.4 + drift * 0.18, 5 + i * 0.6 + drift * 0.1);
         }
       }
-      graphics.fillStyle(COLORS.slate1, 1);
-      graphics.lineStyle(1, COLORS.slateEdge, 1);
-      graphics.fillCircle(x - 14, base + 5, 9);
-      graphics.strokeCircle(x - 14, base + 5, 9);
-      graphics.fillCircle(x + 12, base + 5, 9);
-      graphics.strokeCircle(x + 12, base + 5, 9);
-      graphics.fillStyle(COLORS.cyan, 1);
-      graphics.fillCircle(x - 14, base + 5, 4);
-      graphics.fillStyle(COLORS.power, 1);
-      graphics.fillCircle(x + 12, base + 5, 4);
-      if (active) {
-        const bladeAngle = phase * Math.PI * 8;
-        graphics.lineStyle(2, COLORS.heatLight, 0.92);
-        graphics.lineBetween(x + 12, base + 5, x + 12 + Math.cos(bladeAngle) * 10, base + 5 + Math.sin(bladeAngle) * 6);
-        graphics.lineBetween(x + 12, base + 5, x + 12 - Math.cos(bladeAngle) * 10, base + 5 - Math.sin(bladeAngle) * 6);
-      }
+      graphics.lineStyle(2, active ? COLORS.heatLight : COLORS.slate1, active ? 0.9 : 0.7);
+      graphics.lineBetween(x - 18, base + 10, x + 18, base + 10);
+      graphics.lineBetween(x - 12, base + 15, x + 24, base + 15);
       break;
   }
 }

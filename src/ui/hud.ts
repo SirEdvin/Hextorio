@@ -27,6 +27,16 @@ export interface LogisticsPipeSummary {
   networks: number;
 }
 
+export interface LogisticsNetworkDetail {
+  id: string;
+  item: string;
+  medium: 'item' | 'fluid';
+  rate: number;
+  unit: string;
+  segments: number;
+  machines: string[];
+}
+
 export interface LogisticsSummary {
   connectorTiles: number;
   machineConnectorTiles: number;
@@ -36,6 +46,7 @@ export interface LogisticsSummary {
   itemPipeSegments: number;
   fluidPipeSegments: number;
   pipeNetworks: LogisticsPipeSummary[];
+  pipeNetworkDetails: LogisticsNetworkDetail[];
 }
 
 export interface QolSettings {
@@ -565,6 +576,26 @@ export class HudController {
     }).join('');
     const itemPipeRows = renderPipeRows('item');
     const fluidPipeRows = renderPipeRows('fluid');
+    const powerGridRows = state.powerGrids.map((grid) => {
+      const percent = Math.round((grid.stored / Math.max(1, grid.capacity)) * 100);
+      return `
+        <article class="network-detail-card energy">
+          <div><b>${escapeHtml(grid.label)}</b><em>${grid.machineCount} machine${grid.machineCount === 1 ? '' : 's'} | ${grid.cableSegments} link${grid.cableSegments === 1 ? '' : 's'}</em></div>
+          <span>${Math.round(grid.stored)} / ${grid.capacity} EU (${percent}%)</span>
+          <p>${grid.keys.map((key) => escapeHtml(key)).join(' -> ')}</p>
+        </article>
+      `;
+    }).join('');
+    const pipeDetailRows = summary.pipeNetworkDetails.map((network) => {
+      const networkIndex = network.id.split(':').pop() ?? '1';
+      return `
+        <article class="network-detail-card ${network.medium}">
+          <div><b>${escapeHtml(network.item)} #${escapeHtml(networkIndex)}</b><em>${network.segments} link${network.segments === 1 ? '' : 's'} | ${network.rate} ${escapeHtml(network.unit)}</em></div>
+          <span>${escapeHtml(network.medium)} network</span>
+          <p>${network.machines.map((machine) => escapeHtml(machine)).join(' -> ')}</p>
+        </article>
+      `;
+    }).join('');
 
     return `
       <main class="page-panel logistics-page">
@@ -594,6 +625,18 @@ export class HudController {
           <section class="logistics-section network-list fluid">
             <div class="panel-title"><span>Fluid Pipe Networks</span><em>${summary.fluidPipeSegments} links</em></div>
             ${fluidPipeRows || '<p class="empty-note">No fluid pipe networks placed yet. Use the Fluids overlay to drag between fluid hatches.</p>'}
+          </section>
+          <section class="logistics-section network-detail-list energy">
+            <div class="panel-title"><span>Energy Grid Detail</span><em>${state.powerGrids.length} grid${state.powerGrids.length === 1 ? '' : 's'}</em></div>
+            ${powerGridRows || '<p class="empty-note">No energy grids yet. Add energy hatches and direct LV cable links.</p>'}
+          </section>
+          <section class="logistics-section network-detail-list pipes">
+            <div class="panel-title"><span>Pipe Network Detail</span><em>${summary.pipeNetworkDetails.length} network${summary.pipeNetworkDetails.length === 1 ? '' : 's'}</em></div>
+            ${pipeDetailRows || '<p class="empty-note">No pipe network components yet.</p>'}
+          </section>
+          <section class="logistics-section simulation-scope">
+            <div class="panel-title"><span>Simulation Scope</span><em>global tick</em></div>
+            <p class="logistics-help">${state.placementsCount} placed machine${state.placementsCount === 1 ? '' : 's'} are simulated every tick, even when outside the current camera render window.</p>
           </section>
         </section>
       </main>
@@ -727,7 +770,23 @@ export class HudController {
       <div class="metric-row"><span>Hatch EU</span><b>${escapeHtml(energyText)}</b></div>
       ${machineState.internalCapacity > 0 ? `<div class="metric-row"><span>Internal Buffer</span><b>${escapeHtml(internalText)}</b></div>${internalRows ? `<div class="hatch-buffer-list">${internalRows}</div>` : ''}` : ''}
       ${hatchRows ? `<div class="hatch-buffer-list">${hatchRows}</div>` : '<p class="machine-status">No installed storage hatches.</p>'}
+      ${machineState.activeRecipe ? this.renderMachineRecipe(machineState.activeRecipe) : ''}
       <p class="machine-status ${machineState.active ? 'active' : ''}">${escapeHtml(machineState.status)}</p>
+    `;
+  }
+
+  private renderMachineRecipe(recipe: MachineStateSnapshot['activeRecipe']): string {
+    if (!recipe) return '';
+    const renderRows = (items: [string, string][]) => items.map(([item, amount]) => `<span>${escapeHtml(amount)} ${escapeHtml(item)}</span>`).join('');
+    return `
+      <section class="machine-recipe-card ${recipe.outputs.some(([item]) => item === 'EU') ? 'power' : ''}">
+        <div class="panel-title compact"><span>${escapeHtml(recipe.name)}</span><em>${escapeHtml(recipe.interval)}</em></div>
+        <div class="machine-recipe-flow">
+          <div><b>Consumes</b>${recipe.inputs.length > 0 ? renderRows(recipe.inputs) : '<span>Nothing</span>'}</div>
+          <div><b>Produces</b>${recipe.outputs.length > 0 ? renderRows(recipe.outputs) : '<span>Nothing</span>'}</div>
+        </div>
+        <p>${escapeHtml(recipe.note)}</p>
+      </section>
     `;
   }
 

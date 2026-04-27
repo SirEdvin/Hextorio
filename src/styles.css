@@ -533,6 +533,52 @@ button { font: inherit; }
 .network-row.fluid { border-color: rgba(74, 155, 194, 0.38); background: #eef8fb; }
 .network-row.item { border-color: rgba(114, 201, 122, 0.36); background: #f1f8e9; }
 
+.network-detail-list {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.network-detail-card {
+  display: grid;
+  gap: 6px;
+  padding: 10px 11px;
+  border: 1px solid rgba(44, 37, 29, 0.1);
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.36);
+}
+
+.network-detail-card.energy { border-color: rgba(240, 161, 71, 0.34); }
+.network-detail-card.item { border-color: rgba(114, 201, 122, 0.34); }
+.network-detail-card.fluid { border-color: rgba(74, 155, 194, 0.34); }
+
+.network-detail-card div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.network-detail-card b { color: var(--ink); }
+
+.network-detail-card em,
+.network-detail-card span,
+.network-detail-card p {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.network-detail-card em,
+.network-detail-card span {
+  font-family: var(--font-mono);
+}
+
+.simulation-scope {
+  grid-column: 1 / -1;
+}
+
 .page-title {
   display: flex;
   align-items: flex-start;
@@ -933,6 +979,54 @@ button { font: inherit; }
   border-color: rgba(240, 161, 71, 0.54);
   background: #fff2dd;
   color: #7b421e;
+}
+
+.machine-recipe-card {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 10px;
+  border: 1px solid rgba(114, 201, 122, 0.34);
+  border-radius: 9px;
+  background: #eef8e9;
+}
+
+.machine-recipe-card.power {
+  border-color: rgba(240, 161, 71, 0.42);
+  background: #fff0dc;
+}
+
+.machine-recipe-card .panel-title.compact {
+  margin-top: 0;
+  margin-bottom: 0;
+}
+
+.machine-recipe-flow {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.machine-recipe-flow div {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.machine-recipe-flow b {
+  color: var(--ink-3);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.machine-recipe-flow span,
+.machine-recipe-card p {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 11px;
+  line-height: 1.35;
 }
 
 .hatch-buffer-list {

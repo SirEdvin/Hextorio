@@ -54,10 +54,19 @@ export interface MachineStateSnapshot {
   internalStored: number;
   internalCapacity: number;
   internalContents: [string, number][];
+  activeRecipe: MachineRecipeSnapshot | null;
   workSeconds: number;
   active: boolean;
   status: string;
   hatches: HatchStateSnapshot[];
+}
+
+export interface MachineRecipeSnapshot {
+  name: string;
+  interval: string;
+  inputs: [string, string][];
+  outputs: [string, string][];
+  note: string;
 }
 
 export interface HatchStateSnapshot {
@@ -175,6 +184,7 @@ export class FactorySimulation {
   };
 
   step(placements: MachinePlacement[], slotsByKey: Map<string, SlotGrid>, energyLinks: EnergyLink[], pipeLinks: PipeLink[]): FactoryStepResult {
+    // The simulation intentionally receives every placement, independent of the camera/render window.
     this.tick += 1;
     this.syncMachineStates(placements, slotsByKey);
     this.runningLastTick = 0;
@@ -354,7 +364,7 @@ export class FactorySimulation {
   }
 
   getMachineState(placement: MachinePlacement, slots: SlotGrid | undefined): MachineStateSnapshot {
-    return this.snapshotMachineState(this.ensureMachineState(placement, slots));
+    return this.snapshotMachineState(placement, this.ensureMachineState(placement, slots));
   }
 
   cancelManualCraftJob(jobId: number): string {
@@ -392,7 +402,7 @@ export class FactorySimulation {
       powerStored: gridPowerStored,
       powerCapacity: gridPowerCapacity,
       powerGrids,
-      machineStates: Object.fromEntries(placements.map((placement) => [hexKey(placement), this.snapshotMachineState(this.ensureMachineState(placement, slotsByKey.get(hexKey(placement))))])),
+      machineStates: Object.fromEntries(placements.map((placement) => [hexKey(placement), this.snapshotMachineState(placement, this.ensureMachineState(placement, slotsByKey.get(hexKey(placement))))])),
       runningLastTick: this.runningLastTick,
       meshChannelsUsed,
       meshChannelsCapacity,
@@ -868,7 +878,7 @@ export class FactorySimulation {
     return state;
   }
 
-  private snapshotMachineState(state: MachineRuntimeState): MachineStateSnapshot {
+  private snapshotMachineState(placement: MachinePlacement, state: MachineRuntimeState): MachineStateSnapshot {
     const energyHatches = state.machineId === 'battery_buffer' ? [] : Object.values(state.hatches).filter((hatch) => isEnergyHatch(hatch.typeId));
     const internalContents = Object.entries(state.internalBuffer).filter(([, amount]) => amount > 0).sort(([a], [b]) => a.localeCompare(b));
     const internalStored = internalContents.reduce((total, [, amount]) => total + amount, 0) + state.internalEnergy;
@@ -878,6 +888,7 @@ export class FactorySimulation {
       internalStored,
       internalCapacity: internalCapacityForState(state),
       internalContents: state.internalEnergy > 0 ? [['EU', state.internalEnergy], ...internalContents] : internalContents,
+      activeRecipe: recipeSnapshotForPlacement(placement, state),
       workSeconds: state.workSeconds,
       active: state.active,
       status: state.status,
@@ -1289,6 +1300,78 @@ function portSnapshotForState(state: MachineRuntimeState, hatch: HatchRuntimeSta
     return { ...hatch, stored: 0, capacity: 0, content: null };
   }
   return { ...hatch };
+}
+
+function recipeSnapshotForPlacement(placement: MachinePlacement, state: MachineRuntimeState): MachineRecipeSnapshot | null {
+  const euPerSecond = (machineId: MachinePlacement['machineId']) => Math.abs(MACHINES[machineId].power) * ENERGY_TICKS_PER_SECOND;
+  if (placement.machineId === 'manual_generator') {
+    return {
+      name: 'Crank Power',
+      interval: '1 second while cranked',
+      inputs: [['Manual crank buffer', '1s']],
+      outputs: [['EU', `${euPerSecond('manual_generator')}`]],
+      note: `${state.workSeconds}s crank buffer remaining.`,
+    };
+  }
+
+  if (placement.machineId === 'drill') {
+    const deposit = DEPOSIT_BY_KEY.get(hexKey(placement));
+    const depositDef = deposit ? DEPOSITS[deposit.depositId] : null;
+    if (!depositDef || depositDef.kind === 'fluid') return null;
+    return {
+      name: `Mine ${depositDef.name}`,
+      interval: '1 second',
+      inputs: [['EU', `${euPerSecond('drill')}`]],
+      outputs: [[depositDef.item, '1']],
+      note: `Uses the deposit under this machine.`
+    };
+  }
+
+  if (placement.machineId === 'pump') {
+    const fluid = pumpFluidForPlacement(placement);
+    if (!fluid) return null;
+    return {
+      name: `Pump ${fluid}`,
+      interval: '1 second',
+      inputs: [['EU', `${euPerSecond('pump')}`]],
+      outputs: [[fluid, `${PUMP_FLUID_PER_SECOND} mB`]],
+      note: fluid === 'Oil' ? 'Requires an oil seep under the pump.' : 'Requires a water tile under the pump.',
+    };
+  }
+
+  if (placement.machineId === 'turbine') {
+    return {
+      name: 'Steam Power',
+      interval: '1 second',
+      inputs: [['Water', `${STEAM_TURBINE_WATER_PER_SECOND} mB`], ['Coal', `1 per ${STEAM_TURBINE_COAL_SECONDS}s`]],
+      outputs: [['EU', `${euPerSecond('turbine')}`]],
+      note: `${state.workSeconds}s coal burn remaining.`,
+    };
+  }
+
+  if (placement.machineId === 'storage') {
+    return { name: 'Item Buffer', interval: 'continuous', inputs: [['Item pipe input', 'any accepted item']], outputs: [['Item pipe output', 'stored items']], note: `Stores up to ${STORAGE_CONTENT_TYPES} item types.` };
+  }
+
+  if (placement.machineId === 'storage_tank') {
+    return { name: 'Fluid Buffer', interval: 'continuous', inputs: [['Fluid pipe input', 'any accepted fluid']], outputs: [['Fluid pipe output', 'stored fluids']], note: `Stores up to ${STORAGE_CONTENT_TYPES} fluid types.` };
+  }
+
+  if (placement.machineId === 'battery_buffer') {
+    return { name: 'EU Buffer', interval: 'continuous', inputs: [['EU input', 'linked energy']], outputs: [['EU output', 'stored EU']], note: `Internal capacity ${BATTERY_BUFFER_CAPACITY} EU.` };
+  }
+
+  if (MACHINES[placement.machineId].family === 'processing' || MACHINES[placement.machineId].family === 'fluid') {
+    return {
+      name: 'Machine Recipe',
+      interval: 'not automated yet',
+      inputs: [['EU', `${euPerSecond(placement.machineId)}`], ['Recipe inputs', 'from input hatches']],
+      outputs: [['Recipe outputs', 'to output hatches']],
+      note: 'Recipe execution for this machine is not implemented in the current prototype.',
+    };
+  }
+
+  return null;
 }
 
 function collectMachineComponent(startKey: string, adjacency: Map<string, Set<string>>, visited: Set<string>): Set<string> {
