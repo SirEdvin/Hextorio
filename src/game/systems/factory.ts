@@ -1,5 +1,6 @@
 import { DEPOSIT_BY_KEY, DEPOSITS, EDGES, ENERGY_TICKS_PER_SECOND, type EnergyLink, generatorBatteryCapacity, MACHINE_RECIPES, MAP_TILE_BY_KEY, MATERIAL_BY_NAME, type EdgeId, type HatchTypeId, type Inventory, MANUAL_RECIPES, type MachinePlacement, MACHINES, type MachineRecipeDef, type PipeLink, type SlotGrid } from '../data';
 import { hexKey } from '../hex';
+import { buildMachineRecipePools, contentMedium, selectMachineRecipe } from './recipes';
 
 export interface ManualCraftJob {
   id: number;
@@ -99,16 +100,11 @@ export interface PipeFlowSnapshot {
 
 const MANUAL_RECIPE_BY_ID = new Map(MANUAL_RECIPES.map((recipe) => [recipe.id, recipe]));
 const MANUAL_RECIPE_BY_OUTPUT = new Map<string, (typeof MANUAL_RECIPES)[number]>();
-const MACHINE_RECIPES_BY_TYPE = new Map<string, MachineRecipeDef[]>();
+const MACHINE_RECIPES_BY_TYPE = buildMachineRecipePools(MACHINE_RECIPES);
 MANUAL_RECIPES.forEach((recipe) => {
   Object.keys(recipe.outputs).forEach((item) => {
     if (!MANUAL_RECIPE_BY_OUTPUT.has(item)) MANUAL_RECIPE_BY_OUTPUT.set(item, recipe);
   });
-});
-MACHINE_RECIPES.forEach((recipe) => {
-  const recipes = MACHINE_RECIPES_BY_TYPE.get(recipe.recipeType) ?? [];
-  recipes.push(recipe);
-  MACHINE_RECIPES_BY_TYPE.set(recipe.recipeType, recipes);
 });
 
 interface QueuedManualCraftJob extends ManualCraftJob {
@@ -714,7 +710,7 @@ export class FactorySimulation {
       return null;
     }
 
-    const recipe = this.selectMachineRecipe(state, key, slots, recipes);
+    const recipe = this.selectMachineRecipeForState(state, key, slots, recipes);
     if (!recipe) {
       state.status = `${MACHINES[placement.machineId].name} is waiting for recipe inputs.`;
       return null;
@@ -742,13 +738,10 @@ export class FactorySimulation {
     return recipe.message || `${MACHINES[placement.machineId].name} completed ${recipe.name}.`;
   }
 
-  private selectMachineRecipe(state: MachineRuntimeState, machineKey: string, slots: SlotGrid | undefined, recipes: MachineRecipeDef[]): MachineRecipeDef | null {
-    const cached = state.cachedRecipeId ? recipes.find((recipe) => recipe.id === state.cachedRecipeId) : undefined;
-    if (cached && this.recipeInputsAvailable(machineKey, slots, cached)) return cached;
-
-    const selected = recipes.find((recipe) => this.recipeInputsAvailable(machineKey, slots, recipe)) ?? null;
-    state.cachedRecipeId = selected?.id ?? null;
-    return selected;
+  private selectMachineRecipeForState(state: MachineRuntimeState, machineKey: string, slots: SlotGrid | undefined, recipes: MachineRecipeDef[]): MachineRecipeDef | null {
+    const selection = selectMachineRecipe(recipes, state.cachedRecipeId, (recipe) => this.recipeInputsAvailable(machineKey, slots, recipe));
+    state.cachedRecipeId = selection.cachedRecipeId;
+    return selection.recipe;
   }
 
   private recipeInputsAvailable(machineKey: string, slots: SlotGrid | undefined, recipe: MachineRecipeDef): boolean {
@@ -1629,10 +1622,6 @@ function isEnergyHatch(typeId: HatchTypeId): boolean {
 
 function isFilterableHatch(typeId: HatchTypeId): boolean {
   return typeId === 'item_in' || typeId === 'item_out' || typeId === 'fluid_in' || typeId === 'fluid_out';
-}
-
-function contentMedium(content: string): 'item' | 'fluid' {
-  return MATERIAL_BY_NAME[content]?.type === 'fluid' ? 'fluid' : 'item';
 }
 
 function usesBuiltInRecipeRunner(machineId: MachinePlacement['machineId']): boolean {

@@ -8,6 +8,17 @@ Hextorio is a hex tile factory automation game inspired by GregTech and AE2. It 
 
 The active engine direction is Phaser 3. The game is fundamentally 2D/isometric with painterly machine silhouettes, hex hit areas, UI-heavy rails, pointer selection, drag/zoom camera controls, and simulation state. Three.js was tested, but Phaser 3 better matches the prototype and production needs.
 
+## 0.1.0 Scope
+
+- 0.1.0 should be an open sandbox rather than a hard-win campaign build.
+- Low-Level Circuit remains the first guided automation milestone, but completing it should not end the sandbox.
+- The 0.1.0 production loop should be fully automated once the player has built and connected the needed machines; manual crafting is for bootstrap, not final recurring production.
+- Storage for crafting/building should be controller-backed rather than a permanent global free workshop cache.
+- Every visible/buildable machine in 0.1.0 should have useful recipes or a clear functional role.
+- Logistics should be readable and forgiving: clear errors, safe refunds/removals, visible endpoints, and no hidden resource loss.
+- 0.1.0 requires save/load persistence, tutorial hints, complete machine recipe pools, a balance pass, QoL polish, and basic audio/visual feedback.
+- Architecture cleanup takes priority before large gameplay expansion: recipe selection, simulation IO, data validation, persistence, and UI state should be separated enough to test directly.
+
 ## Design Pillars
 
 - Spatial factory planning on a hex grid.
@@ -18,10 +29,10 @@ The active engine direction is Phaser 3. The game is fundamentally 2D/isometric 
 - The world should remain readable at a glance. Machine silhouette and tile color matter more than visual density.
 - UI should be information-rich but compact, using topbar, left build rail, right inspector, and bottom statusbar.
 
-## First Objective
+## First Guided Milestone
 
-- The first game objective is to automate low-level circuits.
-- The objective is complete when the player manually picks up the required circuit/intermediate result from the bending machine UI.
+- The first guided milestone is to automate low-level circuits.
+- The milestone is complete when the player has a running machine/logistics setup that produces a Low-Level Circuit or its required automated intermediates without repeating manual material conversions.
 - The first objective should teach manual gathering, manual crafting, basic machine crafting, power generation, water/fluid handling, item pipes, fluid pipes, and simple machine-to-machine flow.
 - The first objective should not require full mesh autocrafting.
 - The first low-level circuit recipe uses 3 bronze plates, polished quartz, and rubber.

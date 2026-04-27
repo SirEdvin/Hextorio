@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { ENERGY_TICKS_PER_SECOND, slotsForMachine, type EdgeId, type HatchTypeId, type MachineId, type MachinePlacement, type SlotGrid } from '../data';
+import { ENERGY_TICKS_PER_SECOND, MACHINE_RECIPES, slotsForMachine, type EdgeId, type HatchTypeId, type Inventory, type MachineId, type MachinePlacement, type MachineRecipeDef, type SlotGrid } from '../data';
 import { hexKey } from '../hex';
 import { FactorySimulation } from './factory';
+import { buildMachineRecipePools, selectMachineRecipe } from './recipes';
 
 type MutableHatch = {
   typeId: HatchTypeId;
@@ -59,6 +60,69 @@ function runTicks(simulation: FactorySimulation, placement: MachinePlacement, sl
     simulation.step([placement], slotsByKey, [], []);
   }
 }
+
+function canRunFromInventory(inventory: Inventory, recipe: MachineRecipeDef): boolean {
+  return Object.entries(recipe.inputs ?? {}).every(([content, amount]) => (inventory[content] ?? 0) >= amount);
+}
+
+function consumeRecipeInputs(inventory: Inventory, recipe: MachineRecipeDef): void {
+  Object.entries(recipe.inputs ?? {}).forEach(([content, amount]) => {
+    inventory[content] = Math.max(0, (inventory[content] ?? 0) - amount);
+  });
+}
+
+describe('machine recipe selector', () => {
+  it('keeps selecting cached copper recipes before switching to tin when copper input runs out', () => {
+    const recipes = buildMachineRecipePools(MACHINE_RECIPES).get('bender') ?? [];
+    const inventory: Inventory = { 'Copper Ingot': 3, 'Tin Ingot': 2 };
+    const selectedRecipeIds: string[] = [];
+    let cachedRecipeId: string | null = null;
+
+    for (let cycle = 0; cycle < 5; cycle += 1) {
+      const selection = selectMachineRecipe(recipes, cachedRecipeId, (recipe) => canRunFromInventory(inventory, recipe));
+      expect(selection.recipe).not.toBeNull();
+      selectedRecipeIds.push(selection.recipe?.id ?? 'none');
+      cachedRecipeId = selection.cachedRecipeId;
+      consumeRecipeInputs(inventory, selection.recipe as MachineRecipeDef);
+    }
+
+    expect(selectedRecipeIds).toEqual([
+      'copper_bend_plate',
+      'copper_bend_plate',
+      'copper_bend_plate',
+      'tin_bend_plate',
+      'tin_bend_plate',
+    ]);
+  });
+
+  it('reports when a selection came from cache', () => {
+    const recipes = buildMachineRecipePools(MACHINE_RECIPES).get('bender') ?? [];
+    const inventory: Inventory = { 'Tin Ingot': 2, 'Copper Ingot': 1 };
+
+    const first = selectMachineRecipe(recipes, 'tin_bend_plate', (recipe) => canRunFromInventory(inventory, recipe));
+    expect(first.recipe?.id).toBe('tin_bend_plate');
+    expect(first.fromCache).toBe(true);
+
+    consumeRecipeInputs(inventory, first.recipe as MachineRecipeDef);
+    const second = selectMachineRecipe(recipes, first.cachedRecipeId, (recipe) => canRunFromInventory(inventory, recipe));
+    expect(second.recipe?.id).toBe('tin_bend_plate');
+    expect(second.fromCache).toBe(true);
+
+    consumeRecipeInputs(inventory, second.recipe as MachineRecipeDef);
+    const third = selectMachineRecipe(recipes, second.cachedRecipeId, (recipe) => canRunFromInventory(inventory, recipe));
+    expect(third.recipe?.id).toBe('copper_bend_plate');
+    expect(third.fromCache).toBe(false);
+  });
+
+  it('clears the cached recipe when no recipe can run', () => {
+    const recipes = buildMachineRecipePools(MACHINE_RECIPES).get('bender') ?? [];
+    const selection = selectMachineRecipe(recipes, 'copper_bend_plate', () => false);
+
+    expect(selection.recipe).toBeNull();
+    expect(selection.cachedRecipeId).toBeNull();
+    expect(selection.fromCache).toBe(false);
+  });
+});
 
 describe('FactorySimulation recipe selection', () => {
   it('runs three cached copper bender recipes, then switches to tin when copper inputs run out', () => {
