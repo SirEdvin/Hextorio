@@ -11,6 +11,7 @@ export type EdgeId = 'N' | 'NE' | 'SE' | 'S' | 'SW' | 'NW';
 export type HatchTypeId = 'item_in' | 'item_out' | 'fluid_in' | 'fluid_out' | 'me_link' | 'me_pattern' | 'energy_in' | 'energy_out' | 'parallel' | 'upgrade' | 'empty';
 export type MachineId = 'manual_generator' | 'smelter' | 'macerator' | 'assembler' | 'centrifuge' | 'distiller' | 'solidifier' | 'reactor' | 'bender' | 'rolling' | 'orewasher' | 'drill' | 'excavator' | 'pump' | 'controller' | 'netctrl' | 'netcap' | 'storage' | 'turbine';
 export type CableGrid = Record<EdgeId, boolean>;
+export type PipeGrid = Record<EdgeId, string | null>;
 
 export interface HatchTypeDef {
   id: HatchTypeId;
@@ -524,6 +525,17 @@ export function createEmptyCables(): CableGrid {
     S: false,
     SW: false,
     NW: false,
+  };
+}
+
+export function createEmptyPipes(): PipeGrid {
+  return {
+    N: null,
+    NE: null,
+    SE: null,
+    S: null,
+    SW: null,
+    NW: null,
   };
 }
 

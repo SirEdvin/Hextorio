@@ -132,6 +132,39 @@ button { font: inherit; }
   margin-left: 10px;
 }
 
+.overlay-switch {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--rail-line);
+  border-radius: 9px;
+  background: rgba(44, 37, 29, 0.05);
+}
+
+.overlay-mode {
+  min-height: 24px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ink-2);
+  cursor: pointer;
+  font-size: 11px;
+}
+
+.overlay-mode.active {
+  background: #2f3845;
+  color: #fff;
+}
+
+.overlay-mode.energy.active {
+  background: #9b532c;
+}
+
+.overlay-mode.logistics.active {
+  background: #3f7845;
+}
+
 .tab {
   padding: 6px 11px;
   border: 0;
@@ -451,6 +484,10 @@ button { font: inherit; }
   max-height: none;
 }
 
+.inventory-grid.hatch-inventory {
+  max-height: 96px;
+}
+
 .empty-note {
   grid-column: 1 / -1;
   margin: 0;
@@ -474,6 +511,87 @@ button { font: inherit; }
   border: 1px solid var(--rail-line);
   border-radius: 7px;
   background: var(--paper);
+}
+
+.inventory-item.draggable-hatch {
+  cursor: grab;
+  border-color: rgba(183, 133, 239, 0.42);
+  background: #fff7eb;
+}
+
+.inventory-item.draggable-hatch:active {
+  cursor: grabbing;
+}
+
+.inventory-item.draggable-hatch::after {
+  content: 'drag';
+  position: absolute;
+  right: 5px;
+  bottom: 4px;
+  color: var(--violet);
+  font-family: var(--font-mono);
+  font-size: 8px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.connection-tools {
+  flex: 0 0 auto;
+}
+
+.connection-help {
+  margin: 0 0 6px;
+  color: var(--ink-2);
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.connector-grid {
+  display: grid;
+  gap: 4px;
+}
+
+.connector-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 30px;
+  padding: 5px 7px;
+  border: 1px solid var(--rail-line);
+  border-radius: 7px;
+  background: #f7eee0;
+  color: var(--ink);
+  cursor: pointer;
+  text-align: left;
+}
+
+.connector-card b {
+  font-size: 10px;
+}
+
+.connector-card em,
+.connector-empty {
+  color: var(--ink-3);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-style: normal;
+}
+
+.connector-card.active {
+  border-color: var(--violet);
+  box-shadow: 0 0 0 2px rgba(183, 133, 239, 0.2);
+}
+
+.connector-card:disabled {
+  cursor: not-allowed;
+  opacity: 0.48;
+}
+
+.connector-empty {
+  padding: 7px;
+  border: 1px dashed var(--rail-line);
+  border-radius: 7px;
 }
 
 .item-icon {
@@ -669,10 +787,33 @@ button { font: inherit; }
 .slot-chip {
   padding: 4px 5px;
   border-radius: 999px;
+  border: 0;
   background: var(--chip);
   color: #1f1a14;
   font-weight: 700;
   text-align: center;
+}
+
+button.slot-chip {
+  cursor: pointer;
+}
+
+.slot-chip.drop-target {
+  border: 1px dashed rgba(44, 37, 29, 0.24);
+  color: rgba(44, 37, 29, 0.7);
+}
+
+.slot-chip.drop-target:hover {
+  border-color: var(--violet);
+  box-shadow: 0 0 0 2px rgba(183, 133, 239, 0.2);
+}
+
+.slot-chip.removable span {
+  color: #7b2d21;
+}
+
+.slot-chip.removable:hover {
+  box-shadow: 0 0 0 2px rgba(240, 161, 71, 0.24);
 }
 
 .slot-chip.empty {
@@ -683,6 +824,20 @@ button { font: inherit; }
 
 .install-panel {
   margin-top: 14px;
+}
+
+.hatch-edit-help {
+  margin: 0 0 6px;
+  color: var(--ink-2);
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.hatch-edit-help.muted-compatible {
+  color: var(--ink-3);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  text-transform: uppercase;
 }
 
 .install-row {
@@ -1216,7 +1371,8 @@ button { font: inherit; }
   .build-panel, .storage-panel { max-height: 210px; border-right: 0; border-top: 1px solid var(--rail-line); }
   .machine-grid { grid-auto-flow: column; grid-auto-columns: 138px; grid-template-columns: none; overflow-x: auto; overflow-y: hidden; }
   .machine-card { min-height: 74px; }
-  .inventory-grid, .panel-title.compact { display: none; }
+  .inventory-grid:not(.hatch-inventory), .panel-title.compact { display: none; }
+  .inventory-grid.hatch-inventory { display: grid; grid-auto-flow: column; grid-auto-columns: 104px; grid-template-columns: none; overflow-x: auto; overflow-y: hidden; }
   .inspector-panel { max-height: 220px; border-left: 0; border-top: 1px solid var(--rail-line); }
   .crafting-page { grid-column: 1; grid-row: 2; padding: 12px; border-left: 0; }
   .recipe-filter-panel { grid-template-columns: 1fr; }

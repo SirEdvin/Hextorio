@@ -3,15 +3,18 @@ import {
   BUILD_ITEM_BY_MACHINE_ID,
   compatibleHatchesForMachine,
   createEmptyCables,
+  createEmptyPipes,
   DEPOSIT_BY_KEY,
   DEPOSITS,
   EDGE_DIRECTIONS,
+  EDGES,
   INITIAL_PLACEMENTS,
   HATCH_ITEM_BY_TYPE,
   HATCH_TYPES,
   LV_CABLE_ITEM,
   MANUAL_RECIPES,
   MACHINES,
+  MATERIAL_BY_NAME,
   MAP_TILE_BY_KEY,
   OPPOSITE_EDGE,
   resolveTier,
@@ -24,12 +27,13 @@ import {
   type MachineId,
   type MachinePlacement,
   type MapTile,
+  type PipeGrid,
   type SlotGrid,
 } from '../data';
 import { FactorySimulation } from '../systems/factory';
-import { hexKey, hexToPixel, isoProject } from '../hex';
+import { hexCorners, hexKey, hexToPixel, isoProject } from '../hex';
 import { drawDeposit, drawHexSelection, drawHexTile, drawMachine, WORLD_HEX_SIZE, WORLD_TILT } from '../rendering/worldRenderer';
-import { HudController, type HudPage } from '../../ui/hud';
+import { HudController, type ConnectionMode, type HudPage } from '../../ui/hud';
 
 interface PositionedTile extends MapTile {
   x: number;
@@ -64,10 +68,14 @@ export class GameScene extends Phaser.Scene {
   private placements: MachinePlacement[] = [];
   private slotsByKey = new Map<string, SlotGrid>();
   private cablesByKey = new Map<string, CableGrid>();
+  private pipesByKey = new Map<string, PipeGrid>();
   private selectedKey: string | null = '0,0';
   private buildMachineId: MachineId | null = null;
   private buildPreviewKey: string | null = null;
   private draggingBuild = false;
+  private connectionMode: ConnectionMode = 'none';
+  private selectedConnectorItem: string | null = null;
+  private connectionSourceKey: string | null = null;
   private hudPage: HudPage = 'world';
   private lastMessage = 'Select a tile, mine deposits from the inspector, or drag a building from Build.';
   private pointerDownAt: Phaser.Math.Vector2 | null = null;
@@ -85,8 +93,10 @@ export class GameScene extends Phaser.Scene {
     this.placements = INITIAL_PLACEMENTS.map((placement) => ({ ...placement }));
     this.slotsByKey.clear();
     this.cablesByKey.clear();
+    this.pipesByKey.clear();
     this.placements.forEach((placement) => this.slotsByKey.set(hexKey(placement), slotsForMachine(placement.machineId)));
     this.placements.forEach((placement) => this.cablesByKey.set(hexKey(placement), createEmptyCables()));
+    this.placements.forEach((placement) => this.pipesByKey.set(hexKey(placement), createEmptyPipes()));
 
     const hudRoot = document.getElementById('hud');
     if (!hudRoot) throw new Error('Missing #hud element.');
@@ -99,10 +109,12 @@ export class GameScene extends Phaser.Scene {
       centerCamera: () => this.centerCamera(),
       startCraft: (recipeId) => this.startManualCraft(recipeId),
       cancelCraft: (jobId) => this.cancelManualCraft(jobId),
-      installHatch: (edgeId, hatchType) => this.installHatch(edgeId, hatchType),
-      installCable: (edgeId) => this.installCable(edgeId),
+      installHatch: (edgeId, slotIndex, hatchType) => this.installHatch(edgeId, slotIndex, hatchType),
+      removeHatch: (edgeId, slotIndex) => this.removeHatch(edgeId, slotIndex),
       collectMachineBuffer: () => this.collectMachineBuffer(),
       setHatchFilter: (hatchId, filter) => this.setHatchFilter(hatchId, filter),
+      setConnectionMode: (mode) => this.setConnectionMode(mode),
+      selectConnector: (item, mode) => this.selectConnector(item, mode),
       mineSelectedDeposit: () => this.mineSelectedDeposit(),
       returnSelectedBuilding: () => this.returnSelectedBuilding(),
       crankManualGenerator: () => this.crankManualGenerator(),
@@ -168,6 +180,14 @@ export class GameScene extends Phaser.Scene {
     this.drawEnergyCables(cables, placementByKey);
     this.worldLayer.add(cables);
 
+    const pipes = this.add.graphics();
+    this.drawLogisticsPipes(pipes, placementByKey);
+    this.worldLayer.add(pipes);
+
+    const overlay = this.add.graphics();
+    this.drawConnectionOverlay(overlay, sortedTiles, placementByKey);
+    this.worldLayer.add(overlay);
+
     const machines = this.add.graphics();
     sortedTiles.forEach((tile) => {
       const key = hexKey(tile);
@@ -225,6 +245,65 @@ export class GameScene extends Phaser.Scene {
     });
   }
 
+  private drawLogisticsPipes(graphics: Phaser.GameObjects.Graphics, placementByKey: Map<string, MachinePlacement>): void {
+    const drawn = new Set<string>();
+
+    this.pipesByKey.forEach((pipes, key) => {
+      const placement = placementByKey.get(key);
+      if (!placement) return;
+      const fromTile = MAP_TILE_BY_KEY.get(key);
+      if (!fromTile) return;
+      const from = this.positionTile(fromTile);
+
+      (Object.keys(pipes) as EdgeId[]).forEach((edgeId) => {
+        const pipeItem = pipes[edgeId];
+        if (!pipeItem) return;
+        const direction = EDGE_DIRECTIONS[edgeId];
+        const toKey = `${placement.q + direction.q},${placement.r + direction.r}`;
+        const toPlacement = placementByKey.get(toKey);
+        if (!toPlacement) return;
+
+        const drawKey = [key, toKey, pipeItem].sort().join('|');
+        if (drawn.has(drawKey)) return;
+        drawn.add(drawKey);
+
+        const toTile = MAP_TILE_BY_KEY.get(toKey);
+        if (!toTile) return;
+        const to = this.positionTile(toTile);
+        const pipe = MATERIAL_BY_NAME[pipeItem]?.pipe;
+        const color = pipe?.medium === 'fluid' ? 0x4a9bc2 : 0x72c97a;
+        graphics.lineStyle(6, 0x30271e, 0.42);
+        graphics.lineBetween(from.x, from.y - 4, to.x, to.y - 4);
+        graphics.lineStyle(2, color, 0.9);
+        graphics.lineBetween(from.x, from.y - 7, to.x, to.y - 7);
+      });
+    });
+  }
+
+  private drawConnectionOverlay(graphics: Phaser.GameObjects.Graphics, sortedTiles: PositionedTile[], placementByKey: Map<string, MachinePlacement>): void {
+    if (this.connectionMode === 'none') return;
+
+    const color = this.connectionMode === 'energy' ? 0xf0a147 : 0x72c97a;
+    sortedTiles.forEach((tile) => {
+      const key = hexKey(tile);
+      if (!placementByKey.has(key)) return;
+      if (!this.machineSupportsCurrentConnector(key)) return;
+
+      const isSource = key === this.connectionSourceKey;
+      this.strokeOverlayHex(graphics, tile.x, tile.y, color, isSource ? 0.95 : 0.42, isSource ? 4 : 2);
+    });
+  }
+
+  private strokeOverlayHex(graphics: Phaser.GameObjects.Graphics, x: number, y: number, color: number, alpha: number, width: number): void {
+    const points = hexCorners(x, y, WORLD_HEX_SIZE - 8, WORLD_TILT);
+    graphics.lineStyle(width, color, alpha);
+    graphics.beginPath();
+    graphics.moveTo(points[0].x, points[0].y);
+    points.slice(1).forEach((point) => graphics.lineTo(point.x, point.y));
+    graphics.closePath();
+    graphics.strokePath();
+  }
+
   private tickPhase(): number {
     return this.time.now / 1000;
   }
@@ -265,6 +344,8 @@ export class GameScene extends Phaser.Scene {
 
     this.buildMachineId = machineId;
     this.draggingBuild = true;
+    this.connectionMode = 'none';
+    this.connectionSourceKey = null;
     this.lastMessage = `Dragging ${MACHINES[machineId].name}. Drop it on an empty hex.`;
     this.updateBuildPreview(clientX, clientY);
     this.publishHudState();
@@ -316,6 +397,16 @@ export class GameScene extends Phaser.Scene {
     }
 
     const machineId = this.buildMachineId;
+    const deposit = DEPOSIT_BY_KEY.get(key);
+    if (machineId === 'drill' && (!deposit || DEPOSITS[deposit.depositId].kind === 'fluid')) {
+      this.selectedKey = key;
+      this.lastMessage = deposit ? 'Basic miners need ore or crystal deposits. Use a pump for fluid deposits.' : 'Basic miners can only be placed on ore or crystal deposits.';
+      this.buildMachineId = null;
+      this.renderWorld();
+      this.publishHudState();
+      return;
+    }
+
     const buildItem = BUILD_ITEM_BY_MACHINE_ID[machineId];
     if (buildItem && !this.simulation.consumeInventoryItem(buildItem)) {
       this.lastMessage = `Craft ${buildItem} before placing it.`;
@@ -327,6 +418,7 @@ export class GameScene extends Phaser.Scene {
     this.placements.push({ q: tile.q, r: tile.r, machineId });
     this.slotsByKey.set(key, slotsForMachine(machineId));
     this.cablesByKey.set(key, createEmptyCables());
+    this.pipesByKey.set(key, createEmptyPipes());
     this.selectedKey = key;
     this.lastMessage = `Placed ${MACHINES[machineId].name}.`;
     this.buildMachineId = null;
@@ -365,7 +457,7 @@ export class GameScene extends Phaser.Scene {
     this.publishHudState();
   }
 
-  private installHatch(edgeId: EdgeId, hatchType: HatchTypeId): void {
+  private installHatch(edgeId: EdgeId, slotIndex: number, hatchType: HatchTypeId): void {
     if (!this.selectedKey) return;
 
     const placement = this.placements.find((candidate) => hexKey(candidate) === this.selectedKey);
@@ -382,9 +474,14 @@ export class GameScene extends Phaser.Scene {
       return;
     }
 
-    const slotIndex = slots[edgeId].findIndex((slot) => slot === 'empty');
-    if (slotIndex < 0) {
-      this.lastMessage = `${edgeId} has no empty hatch slots.`;
+    if (!Number.isInteger(slotIndex) || slotIndex < 0 || slotIndex >= slots[edgeId].length) {
+      this.lastMessage = `${edgeId} has no hatch slot ${slotIndex + 1}.`;
+      this.publishHudState();
+      return;
+    }
+
+    if (slots[edgeId][slotIndex] !== 'empty') {
+      this.lastMessage = `${edgeId}${slotIndex + 1} already has ${HATCH_TYPES[slots[edgeId][slotIndex]].name}.`;
       this.publishHudState();
       return;
     }
@@ -397,46 +494,46 @@ export class GameScene extends Phaser.Scene {
     }
 
     slots[edgeId][slotIndex] = hatchType;
-    this.lastMessage = `Installed ${HATCH_TYPES[hatchType].name} on ${edgeId}.`;
+    this.lastMessage = `Installed ${HATCH_TYPES[hatchType].name} on ${edgeId}${slotIndex + 1}.`;
     this.renderWorld();
     this.publishHudState();
   }
 
-  private installCable(edgeId: EdgeId): void {
+  private removeHatch(edgeId: EdgeId, slotIndex: number): void {
     if (!this.selectedKey) return;
 
     const placement = this.placements.find((candidate) => hexKey(candidate) === this.selectedKey);
-    if (!placement) {
+    const slots = this.slotsByKey.get(this.selectedKey);
+    if (!placement || !slots) {
       this.lastMessage = 'Select a placed machine first.';
       this.publishHudState();
       return;
     }
 
-    const cables = this.cablesByKey.get(this.selectedKey) ?? createEmptyCables();
-    if (cables[edgeId]) {
-      this.lastMessage = `${edgeId} already has LV cable.`;
+    if (placement.machineId === 'controller') {
+      this.lastMessage = 'Mesh controller hatches are built in and cannot be removed.';
       this.publishHudState();
       return;
     }
 
-    if (!this.simulation.consumeInventoryItem(LV_CABLE_ITEM)) {
-      this.lastMessage = `Craft ${LV_CABLE_ITEM} first.`;
+    const hatchType = slots[edgeId]?.[slotIndex];
+    if (!hatchType || hatchType === 'empty') {
+      this.lastMessage = `${edgeId}${slotIndex + 1} is already empty.`;
       this.publishHudState();
       return;
     }
 
-    cables[edgeId] = true;
-    this.cablesByKey.set(this.selectedKey, cables);
-
-    const direction = EDGE_DIRECTIONS[edgeId];
-    const neighborKey = `${placement.q + direction.q},${placement.r + direction.r}`;
-    if (this.placements.some((candidate) => hexKey(candidate) === neighborKey)) {
-      const neighborCables = this.cablesByKey.get(neighborKey) ?? createEmptyCables();
-      neighborCables[OPPOSITE_EDGE[edgeId]] = true;
-      this.cablesByKey.set(neighborKey, neighborCables);
+    const hatchState = this.simulation.getMachineState(placement, slots).hatches.find((hatch) => hatch.edgeId === edgeId && hatch.slotIndex === slotIndex);
+    if (hatchState && hatchState.stored > 0) {
+      this.lastMessage = `Empty ${edgeId}${slotIndex + 1} before removing it.`;
+      this.publishHudState();
+      return;
     }
 
-    this.lastMessage = `Installed LV cable on ${edgeId}.`;
+    const hatchItem = HATCH_ITEM_BY_TYPE[hatchType];
+    if (hatchItem) this.simulation.storeInventoryItem(hatchItem, this.placements);
+    slots[edgeId][slotIndex] = 'empty';
+    this.lastMessage = `Removed ${HATCH_TYPES[hatchType].name} from ${edgeId}${slotIndex + 1}.`;
     this.renderWorld();
     this.publishHudState();
   }
@@ -502,6 +599,8 @@ export class GameScene extends Phaser.Scene {
     this.placements.splice(placementIndex, 1);
     this.slotsByKey.delete(this.selectedKey);
     this.cablesByKey.delete(this.selectedKey);
+    this.pipesByKey.delete(this.selectedKey);
+    if (this.connectionSourceKey === this.selectedKey) this.connectionSourceKey = null;
     this.lastMessage = `Returned ${buildItem} to the workshop cache.`;
     this.renderWorld();
     this.publishHudState();
@@ -552,6 +651,11 @@ export class GameScene extends Phaser.Scene {
 
     const worldPoint = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
     const axial = this.roundAxial(this.worldToAxial(worldPoint.x, worldPoint.y));
+    if (this.connectionMode !== 'none') {
+      this.handleConnectionPointerUp(`${axial.q},${axial.r}`);
+      return;
+    }
+
     this.handleTilePointerUp(`${axial.q},${axial.r}`, pointer);
   }
 
@@ -614,6 +718,192 @@ export class GameScene extends Phaser.Scene {
     this.input.enabled = page === 'world';
   }
 
+  private setConnectionMode(mode: ConnectionMode): void {
+    this.connectionMode = mode;
+    this.connectionSourceKey = null;
+    if (mode === 'none') this.selectedConnectorItem = null;
+    if (mode === 'energy' && this.selectedConnectorItem !== LV_CABLE_ITEM) this.selectedConnectorItem = null;
+    if (mode === 'logistics' && !MATERIAL_BY_NAME[this.selectedConnectorItem ?? '']?.pipe) this.selectedConnectorItem = null;
+    if (mode === 'none') {
+      this.lastMessage = 'Connection overlay closed.';
+    } else {
+      this.lastMessage = `${mode === 'energy' ? 'Energy' : 'Logistics'} overlay active. Select a connector, then click two adjacent machines.`;
+    }
+    this.renderWorld();
+    this.publishHudState();
+  }
+
+  private selectConnector(item: string, mode: ConnectionMode): void {
+    if (mode === 'none') return;
+    if (this.simulation.getInventoryCount(item) <= 0) {
+      this.lastMessage = `Craft ${item} first.`;
+      this.publishHudState();
+      return;
+    }
+
+    this.connectionMode = mode;
+    this.selectedConnectorItem = item;
+    this.connectionSourceKey = null;
+    this.lastMessage = `${mode === 'energy' ? 'Energy' : 'Logistics'} overlay: selected ${item}. Click a source machine, then an adjacent target.`;
+    this.renderWorld();
+    this.publishHudState();
+  }
+
+  private handleConnectionPointerUp(key: string): void {
+    const placement = this.placements.find((candidate) => hexKey(candidate) === key);
+    if (!placement) {
+      this.lastMessage = 'Connection overlays only connect placed machines.';
+      this.publishHudState();
+      return;
+    }
+
+    if (!this.selectedConnectorItem) {
+      this.selectedKey = key;
+      this.lastMessage = 'Select a cable or pipe from the left panel first.';
+      this.renderWorld();
+      this.publishHudState();
+      return;
+    }
+
+    this.selectedKey = key;
+    if (!this.connectionSourceKey) {
+      this.connectionSourceKey = key;
+      this.lastMessage = `Connection source set to ${MACHINES[placement.machineId].name}. Click an adjacent machine to connect.`;
+      this.renderWorld();
+      this.publishHudState();
+      return;
+    }
+
+    if (this.connectionSourceKey === key) {
+      this.connectionSourceKey = null;
+      this.lastMessage = 'Connection source cleared.';
+      this.renderWorld();
+      this.publishHudState();
+      return;
+    }
+
+    const sourceKey = this.connectionSourceKey;
+    const connected = this.connectionMode === 'energy'
+      ? this.connectEnergy(sourceKey, key)
+      : this.connectLogistics(sourceKey, key);
+    if (connected) this.connectionSourceKey = key;
+
+    this.renderWorld();
+    this.publishHudState();
+  }
+
+  private connectEnergy(sourceKey: string, targetKey: string): boolean {
+    if (this.selectedConnectorItem !== LV_CABLE_ITEM) {
+      this.lastMessage = 'Select an LV energy cable for the energy overlay.';
+      return false;
+    }
+
+    const edgeId = this.edgeBetween(sourceKey, targetKey);
+    if (!edgeId) {
+      this.lastMessage = 'Energy cables can only connect adjacent machines.';
+      return false;
+    }
+
+    const sourceSlots = this.slotsByKey.get(sourceKey);
+    const targetSlots = this.slotsByKey.get(targetKey);
+    const opposite = OPPOSITE_EDGE[edgeId];
+    const matchingHatches = (hasEdgeHatch(sourceSlots, edgeId, 'energy_out') && hasEdgeHatch(targetSlots, opposite, 'energy_in'))
+      || (hasEdgeHatch(sourceSlots, edgeId, 'energy_in') && hasEdgeHatch(targetSlots, opposite, 'energy_out'));
+    if (!matchingHatches) {
+      this.lastMessage = 'Energy overlay needs opposing energy input/output hatches on the connecting edge.';
+      return false;
+    }
+
+    const sourceCables = this.cablesByKey.get(sourceKey) ?? createEmptyCables();
+    const targetCables = this.cablesByKey.get(targetKey) ?? createEmptyCables();
+    if (sourceCables[edgeId] || targetCables[opposite]) {
+      this.lastMessage = 'That edge already has an LV energy cable.';
+      return false;
+    }
+
+    if (!this.simulation.consumeInventoryItem(LV_CABLE_ITEM)) {
+      this.lastMessage = `Craft ${LV_CABLE_ITEM} first.`;
+      return false;
+    }
+
+    sourceCables[edgeId] = true;
+    targetCables[opposite] = true;
+    this.cablesByKey.set(sourceKey, sourceCables);
+    this.cablesByKey.set(targetKey, targetCables);
+    this.lastMessage = `Connected ${sourceKey} to ${targetKey} with ${LV_CABLE_ITEM}.`;
+    return true;
+  }
+
+  private connectLogistics(sourceKey: string, targetKey: string): boolean {
+    const pipeItem = this.selectedConnectorItem;
+    const pipe = pipeItem ? MATERIAL_BY_NAME[pipeItem]?.pipe : undefined;
+    if (!pipeItem || !pipe) {
+      this.lastMessage = 'Select an item or fluid pipe for the logistics overlay.';
+      return false;
+    }
+
+    const edgeId = this.edgeBetween(sourceKey, targetKey);
+    if (!edgeId) {
+      this.lastMessage = 'Pipes can only connect adjacent machines.';
+      return false;
+    }
+
+    const sourceSlots = this.slotsByKey.get(sourceKey);
+    const targetSlots = this.slotsByKey.get(targetKey);
+    const opposite = OPPOSITE_EDGE[edgeId];
+    const outType: HatchTypeId = pipe.medium === 'fluid' ? 'fluid_out' : 'item_out';
+    const inType: HatchTypeId = pipe.medium === 'fluid' ? 'fluid_in' : 'item_in';
+    const matchingHatches = (hasEdgeHatch(sourceSlots, edgeId, outType) && hasEdgeHatch(targetSlots, opposite, inType))
+      || (hasEdgeHatch(sourceSlots, edgeId, inType) && hasEdgeHatch(targetSlots, opposite, outType));
+    if (!matchingHatches) {
+      this.lastMessage = `Logistics overlay needs opposing ${pipe.medium} input/output hatches on the connecting edge.`;
+      return false;
+    }
+
+    const sourcePipes = this.pipesByKey.get(sourceKey) ?? createEmptyPipes();
+    const targetPipes = this.pipesByKey.get(targetKey) ?? createEmptyPipes();
+    if (sourcePipes[edgeId] || targetPipes[opposite]) {
+      this.lastMessage = 'That edge already has a logistics pipe.';
+      return false;
+    }
+
+    if (!this.simulation.consumeInventoryItem(pipeItem)) {
+      this.lastMessage = `Craft ${pipeItem} first.`;
+      return false;
+    }
+
+    sourcePipes[edgeId] = pipeItem;
+    targetPipes[opposite] = pipeItem;
+    this.pipesByKey.set(sourceKey, sourcePipes);
+    this.pipesByKey.set(targetKey, targetPipes);
+    this.lastMessage = `Connected ${sourceKey} to ${targetKey} with ${pipeItem}.`;
+    return true;
+  }
+
+  private edgeBetween(sourceKey: string, targetKey: string): EdgeId | null {
+    const source = this.placements.find((placement) => hexKey(placement) === sourceKey);
+    const target = this.placements.find((placement) => hexKey(placement) === targetKey);
+    if (!source || !target) return null;
+
+    const deltaQ = target.q - source.q;
+    const deltaR = target.r - source.r;
+    return EDGES.find((edge) => EDGE_DIRECTIONS[edge.id].q === deltaQ && EDGE_DIRECTIONS[edge.id].r === deltaR)?.id ?? null;
+  }
+
+  private machineSupportsCurrentConnector(key: string): boolean {
+    const slots = this.slotsByKey.get(key);
+    if (!slots) return false;
+
+    if (this.connectionMode === 'energy') {
+      return hasHatch(slots, 'energy_in') || hasHatch(slots, 'energy_out');
+    }
+
+    const pipe = this.selectedConnectorItem ? MATERIAL_BY_NAME[this.selectedConnectorItem]?.pipe : undefined;
+    if (pipe?.medium === 'fluid') return hasHatch(slots, 'fluid_in') || hasHatch(slots, 'fluid_out');
+    if (pipe?.medium === 'item') return hasHatch(slots, 'item_in') || hasHatch(slots, 'item_out');
+    return hasHatch(slots, 'item_in') || hasHatch(slots, 'item_out') || hasHatch(slots, 'fluid_in') || hasHatch(slots, 'fluid_out');
+  }
+
   private publishHudState(): void {
     if (!this.hud) return;
 
@@ -631,6 +921,9 @@ export class GameScene extends Phaser.Scene {
       slots: selectedPlacement ? this.slotsByKey.get(hexKey(selectedPlacement)) : undefined,
       cables: selectedPlacement ? this.cablesByKey.get(hexKey(selectedPlacement)) : undefined,
       selectedMachineState: selectedPlacement ? snapshot.machineStates[hexKey(selectedPlacement)] : undefined,
+      connectionMode: this.connectionMode,
+      selectedConnectorItem: this.selectedConnectorItem,
+      connectionSourceKey: this.connectionSourceKey,
       buildMachineId: this.buildMachineId,
       placementsCount: this.placements.length,
       message: this.lastMessage,
@@ -816,4 +1109,13 @@ export class GameScene extends Phaser.Scene {
 
     this.cameras.main.setBounds(minX, minY, maxX - minX, maxY - minY);
   }
+}
+
+function hasHatch(slots: SlotGrid | undefined, hatchType: HatchTypeId): boolean {
+  if (!slots) return false;
+  return Object.values(slots).some((edgeSlots) => edgeSlots.includes(hatchType));
+}
+
+function hasEdgeHatch(slots: SlotGrid | undefined, edgeId: EdgeId, hatchType: HatchTypeId): boolean {
+  return slots?.[edgeId]?.includes(hatchType) ?? false;
 }

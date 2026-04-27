@@ -54,6 +54,7 @@ The active engine direction is Phaser 3. The game is fundamentally 2D/isometric 
 - The player can take machines and items from any known storage network for placement/crafting.
 - The build rail only shows placeable buildings that currently exist in storage.
 - Buildings are placed by dragging stored building cards from the build rail onto an empty world hex.
+- Miners can only be placed on solid ore or crystal deposits. Fluid deposits require pumps instead of miners.
 - Placed buildings can be returned to storage when the active storage network has room for the building item.
 - The first crafted machines should include miner, pump, smelter, bending machine, and steam turbine.
 - The first miner requires power immediately.
@@ -85,6 +86,8 @@ The active engine direction is Phaser 3. The game is fundamentally 2D/isometric 
 - Buildings do not have player-installed hatches by default.
 - No machine starts with installed hatches except special built-in-hatch buildings such as the mesh controller.
 - Player-installable hatches are crafted items and are tier-dependent.
+- Player-installable hatches are installed by dragging hatch items from the left inventory panel onto empty hatch sockets in the selected machine inspector.
+- Player-installed hatches can be removed from the selected machine inspector when their local buffer is empty; removed hatches return to workshop storage.
 - Some special buildings have predefined built-in hatches that cannot be changed by the player.
 - Built-in hatches are part of the building definition, not inventory items.
 - The first and easiest hatch tier is bronze.
@@ -118,6 +121,9 @@ The active engine direction is Phaser 3. The game is fundamentally 2D/isometric 
 - Power is stored in installed energy hatches, not in the air or in machine bodies; there is no global electricity buffer.
 - LV energy input/output hatches store 38400 EU and move 32 EU/t.
 - LV energy cables connect adjacent machines edge-to-edge when the source has an energy output hatch and the target has an energy input hatch on the opposing side.
+- Energy and logistics connections are created through world overlay modes rather than inspector install buttons.
+- In an overlay mode, the player selects a cable or pipe from the left panel, clicks a source machine, then clicks an adjacent target machine with opposing compatible hatches.
+- Logistics overlay currently records and draws item/fluid pipe links; actual item/fluid transfer through those links is future work.
 - Machine outputs stay inside installed output hatches unless a logistics route or manual collection moves them.
 - The rotary drill requires an energy input hatch and an item output hatch; it drains EU from input hatches and stores mined output in item output hatches.
 - Turbines generate power from steam or water placeholders.
@@ -256,6 +262,8 @@ These are initial working recipes for the first objective. They can be rebalance
 - Topbar shows brand, tabs, real power state, storage capacity, mesh channel state, and current placement action.
 - Left rail shows build options and inventory.
 - Right rail shows selection details, hatches, recipe data, and adjacency notes.
+- Topbar overlay toggles are modes on the world view, not separate pages; active overlays highlight connectable machines and current connection source.
+- Right rail machine hatch sockets are direct drag/drop targets. Clicking a non-empty player-installed hatch removes it if the buffer is empty.
 - Bottom statusbar shows objective progress, storage availability, and short contextual help.
 - Future modal/config UI should edit installed edge hatches spatially and clearly show edge direction.
 - Non-world HUD pages disable Phaser world input so UI clicks cannot select world tiles underneath.
