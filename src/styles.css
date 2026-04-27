@@ -591,7 +591,70 @@ button { font: inherit; }
   flex: 1 1 0;
   min-height: 0;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
+  overflow: hidden;
+}
+
+.recipe-filter-panel {
+  display: grid;
+  grid-template-columns: minmax(220px, 0.8fr) 1fr;
+  gap: 10px;
+  flex: 0 0 auto;
+  align-items: end;
+}
+
+.recipe-search {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.recipe-search span {
+  color: var(--ink-3);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.recipe-search input {
+  width: 100%;
+  min-height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--rail-line);
+  border-radius: 8px;
+  background: var(--paper);
+  color: var(--ink);
+  outline: none;
+}
+
+.recipe-search input:focus {
+  border-color: var(--violet);
+  box-shadow: 0 0 0 2px rgba(183, 133, 239, 0.18);
+}
+
+.recipe-category-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  justify-content: flex-end;
+}
+
+.recipe-category {
+  min-height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--rail-line);
+  border-radius: 999px;
+  background: #f7eee0;
+  color: var(--ink-2);
+  cursor: pointer;
+  font-size: 11px;
+}
+
+.recipe-category.active {
+  border-color: #2f3845;
+  background: #2f3845;
+  color: #fff;
 }
 
 .craft-queue-panel {
@@ -776,6 +839,7 @@ button { font: inherit; }
   display: grid;
   grid-template-columns: 1fr;
   gap: 4px;
+  flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
   padding-right: 3px;
@@ -831,6 +895,10 @@ button { font: inherit; }
 .craft-card:disabled {
   opacity: 0.48;
   cursor: not-allowed;
+}
+
+.craft-card[hidden] {
+  display: none;
 }
 
 .craft-card strong {
@@ -907,6 +975,10 @@ button { font: inherit; }
   line-height: 1.35;
 }
 
+.recipe-empty[hidden] {
+  display: none;
+}
+
 .hud-action {
   width: 100%;
   margin-top: 10px;
@@ -977,5 +1049,7 @@ button { font: inherit; }
   .inventory-grid, .panel-title.compact { display: none; }
   .inspector-panel { max-height: 220px; border-left: 0; border-top: 1px solid var(--rail-line); }
   .crafting-page { grid-column: 1; grid-row: 2; padding: 12px; border-left: 0; }
+  .recipe-filter-panel { grid-template-columns: 1fr; }
+  .recipe-category-tabs { justify-content: flex-start; }
   .crafting-page .craft-grid { grid-template-columns: 1fr; }
 }

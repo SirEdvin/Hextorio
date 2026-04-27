@@ -62,6 +62,8 @@ export class HudController {
   private activePage: HudPage = 'world';
   private lastState?: HudState;
   private dragGhost?: HTMLElement;
+  private recipeSearch = '';
+  private recipeCategory: ManualRecipeDef['category'] | 'All' = 'All';
 
   constructor(
     private readonly root: HTMLElement,
@@ -73,6 +75,11 @@ export class HudController {
   }
 
   update(state: HudState): void {
+    const activeElement = document.activeElement;
+    const restoreRecipeSearch = activeElement instanceof HTMLInputElement && activeElement.matches('[data-recipe-search-input]');
+    const searchSelectionStart = restoreRecipeSearch ? activeElement.selectionStart : null;
+    const searchSelectionEnd = restoreRecipeSearch ? activeElement.selectionEnd : null;
+
     this.lastState = state;
     this.root.innerHTML = `
       ${this.renderTopbar(state)}
@@ -103,7 +110,42 @@ export class HudController {
     this.root.querySelectorAll<HTMLButtonElement>('[data-craft]').forEach((button) => {
       button.addEventListener('click', () => this.callbacks.startCraft(button.dataset.craft ?? ''));
     });
+    this.root.querySelector<HTMLInputElement>('[data-recipe-search-input]')?.addEventListener('input', (event) => {
+      this.recipeSearch = (event.currentTarget as HTMLInputElement).value;
+      this.applyRecipeSearch();
+    });
+    this.root.querySelectorAll<HTMLButtonElement>('[data-recipe-category]').forEach((button) => {
+      button.addEventListener('click', () => {
+        const category = button.dataset.recipeCategory;
+        if (isRecipeCategoryFilter(category)) {
+          this.recipeCategory = category;
+          if (this.lastState) this.update(this.lastState);
+        }
+      });
+    });
     this.root.querySelector<HTMLButtonElement>('[data-crank-generator]')?.addEventListener('click', () => this.callbacks.crankManualGenerator());
+    this.applyRecipeSearch();
+
+    if (restoreRecipeSearch) {
+      const searchInput = this.root.querySelector<HTMLInputElement>('[data-recipe-search-input]');
+      searchInput?.focus();
+      if (searchSelectionStart !== null && searchSelectionEnd !== null) searchInput?.setSelectionRange(searchSelectionStart, searchSelectionEnd);
+    }
+  }
+
+  private applyRecipeSearch(): void {
+    const query = this.recipeSearch.trim().toLowerCase();
+    const recipeCards = [...this.root.querySelectorAll<HTMLElement>('[data-recipe-text]')];
+    let visibleCount = 0;
+
+    recipeCards.forEach((card) => {
+      const matches = query.length === 0 || (card.dataset.recipeText ?? '').includes(query);
+      card.hidden = !matches;
+      if (matches) visibleCount += 1;
+    });
+
+    const emptyNote = this.root.querySelector<HTMLElement>('[data-recipe-empty]');
+    if (emptyNote) emptyNote.hidden = visibleCount > 0;
   }
 
   private beginBuildDrag(source: HTMLElement, machineId: MachineId, event: PointerEvent): void {
@@ -333,7 +375,23 @@ export class HudController {
       `;
     }
 
+    const categoryFilters: (ManualRecipeDef['category'] | 'All')[] = ['All', 'Material', 'Component', 'Machine', 'Logistics', 'Objective'];
+    const filterBar = `
+      <section class="recipe-filter-panel" aria-label="Manual recipe filters">
+        <label class="recipe-search">
+          <span>Search</span>
+          <input data-recipe-search-input type="search" value="${escapeHtml(this.recipeSearch)}" placeholder="Filter recipes or ingredients" autocomplete="off" />
+        </label>
+        <div class="recipe-category-tabs" role="group" aria-label="Recipe type">
+          ${categoryFilters.map((category) => {
+            return `<button class="recipe-category ${this.recipeCategory === category ? 'active' : ''}" data-recipe-category="${category}" type="button">${escapeHtml(category)}</button>`;
+          }).join('')}
+        </div>
+      </section>
+    `;
+
     const recipes = state.manualRecipes
+      .filter((recipe) => this.recipeCategory === 'All' || recipe.category === this.recipeCategory)
       .map((recipe) => ({ recipe, plan: state.manualCraftPlans[recipe.id] ?? directCraftPlan(recipe, inventory) }))
       .sort((a, b) => {
         if (a.plan.craftable !== b.plan.craftable) return a.plan.craftable ? -1 : 1;
@@ -348,8 +406,9 @@ export class HudController {
       const status = plan.craftable
         ? plan.direct ? 'Ready now' : `${plan.jobCount - 1} prerequisites will be queued`
         : formatMissing(plan.missing);
+      const recipeText = recipeSearchText(recipe);
       return `
-        <button class="craft-card ${plan.craftable ? 'craftable' : 'locked'}" ${plan.craftable ? `data-craft="${recipe.id}"` : 'disabled'} type="button">
+        <button class="craft-card ${plan.craftable ? 'craftable' : 'locked'}" data-recipe-text="${escapeHtml(recipeText)}" ${plan.craftable ? `data-craft="${recipe.id}"` : 'disabled'} type="button">
           <div class="craft-card-heading">
             <strong>${escapeHtml(recipe.name)}</strong>
             <span class="craft-action">${escapeHtml(action)}</span>
@@ -361,7 +420,7 @@ export class HudController {
       `;
     }).join('');
 
-    return `<div class="manual-crafting">${queue}<div class="craft-grid">${recipes}</div></div>`;
+    return `<div class="manual-crafting">${filterBar}${queue}<div class="craft-grid">${recipes}<p class="empty-note recipe-empty" data-recipe-empty>No recipes match the current filters.</p></div></div>`;
   }
 
   private renderSlots(slots: SlotGrid | undefined): string {
@@ -413,7 +472,7 @@ function renderMaterialIcon(material: MaterialDef): string {
   const shade = shadeColor(color, -30);
 
   if (material.type === 'ore') {
-    return `<svg class="item-icon material ore" viewBox="0 0 32 32" aria-hidden="true"><polygon points="8,20 11,10 22,7 27,15 21,25 12,26" fill="${color}"/><polyline points="11,10 17,17 22,7" fill="none" stroke="${shade}" stroke-width="2"/><circle cx="20" cy="14" r="2" fill="#fff" opacity="0.38"/></svg>`;
+    return `<svg class="item-icon material ore" viewBox="0 0 32 32" aria-hidden="true"><path d="M7 20 10 12 17 8 24 11 27 19 21 26 12 25Z" fill="#756b61"/><path d="M10 19c4-4 7 1 11-5" fill="none" stroke="${color}" stroke-width="3.2" stroke-linecap="round"/><path d="M10 12 17 8 24 11" fill="none" stroke="#fff" stroke-width="1.8" opacity="0.25"/><circle cx="20" cy="17" r="2.2" fill="${color}"/><circle cx="13" cy="21" r="1.7" fill="${shade}"/></svg>`;
   }
 
   if (material.type === 'dust') {
@@ -485,6 +544,19 @@ function formatMissing(missing: [string, number][]): string {
 
 function categoryOrder(category: ManualRecipeDef['category']): number {
   return ['Material', 'Component', 'Machine', 'Logistics', 'Objective'].indexOf(category);
+}
+
+function recipeSearchText(recipe: ManualRecipeDef): string {
+  return [
+    recipe.name,
+    recipe.category,
+    ...Object.keys(recipe.inputs),
+    ...Object.keys(recipe.outputs),
+  ].join(' ').toLowerCase();
+}
+
+function isRecipeCategoryFilter(value: string | undefined): value is ManualRecipeDef['category'] | 'All' {
+  return value === 'All' || value === 'Material' || value === 'Component' || value === 'Machine' || value === 'Logistics' || value === 'Objective';
 }
 
 function materialColor(material: MaterialDef): string {

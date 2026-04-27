@@ -42,6 +42,7 @@ The active engine direction is Phaser 3. The game is fundamentally 2D/isometric 
 - Manual crafting is queue-based and takes time.
 - Manual crafting supports chain crafting: if the player has enough source materials for a recipe, clicking the target recipe queues prerequisite manual crafts first.
 - Manual crafting recipes should sort currently craftable or chain-craftable recipes above unavailable recipes.
+- Manual crafting page should support scrolling large recipe sets plus filtering by recipe name/ingredient text and recipe category.
 - All basic material recipes are tier 0 recipes and can be crafted manually, just slowly.
 - Tier 0 recipes are the same recipes used by machines; machines only perform them faster and automate them.
 - Recipes above tier 0 require a machine of that tier or higher.
