@@ -435,6 +435,36 @@ function drawMachineRig(graphics: Phaser.GameObjects.Graphics, x: number, y: num
       graphics.fillRect(x - 21, base + 9, 42, 4);
       fillPolygon(graphics, [{ x: x - 10, y: base - 11 }, { x, y: base - 20 }, { x: x + 10, y: base - 11 }, { x, y: base - 3 }], COLORS.slate1);
       break;
+    case 'storage_tank':
+      graphics.fillStyle(COLORS.slate2, 1);
+      graphics.lineStyle(1, COLORS.slateEdge, 1);
+      graphics.fillRoundedRect(x - 18, base - 12, 36, 38, 7);
+      graphics.strokeRoundedRect(x - 18, base - 12, 36, 38, 7);
+      graphics.fillStyle(COLORS.water, 0.86);
+      graphics.fillRoundedRect(x - 14, base + 4, 28, 17, 4);
+      graphics.fillStyle(0xcff4ff, 0.72);
+      graphics.fillEllipse(x - 5, base + 9, 14, 4);
+      graphics.lineStyle(3, COLORS.slate1, 1);
+      graphics.lineBetween(x - 25, base + 7, x - 18, base + 7);
+      graphics.lineBetween(x + 18, base + 14, x + 25, base + 14);
+      break;
+    case 'battery_buffer':
+      if (active) {
+        graphics.fillStyle(COLORS.power, 0.13 + pulse * 0.18);
+        graphics.fillCircle(x, base + 8, 26 + pulse * 5);
+      }
+      graphics.fillStyle(COLORS.slate3, 1);
+      graphics.fillRoundedRect(x - 22, base - 7, 44, 31, 4);
+      graphics.fillStyle(COLORS.slate1, 1);
+      graphics.fillRoundedRect(x - 17, base - 2, 34, 21, 3);
+      graphics.fillStyle(active ? COLORS.heatLight : COLORS.power, 1);
+      graphics.fillRect(x - 10, base + 4, 6, 10);
+      graphics.fillRect(x - 1, base + 4, 6, 10);
+      graphics.fillRect(x + 8, base + 4, 6, 10);
+      graphics.lineStyle(2, COLORS.slate3, 1);
+      graphics.lineBetween(x + 20, base + 3, x + 28, base + 3);
+      graphics.lineBetween(x - 28, base + 14, x - 20, base + 14);
+      break;
     case 'turbine':
       graphics.fillStyle(COLORS.slate2, 1);
       graphics.fillRoundedRect(x - 28, base + 6, 56, 18, 4);
@@ -455,14 +485,21 @@ function drawMachineRig(graphics: Phaser.GameObjects.Graphics, x: number, y: num
 function drawHatchRing(graphics: Phaser.GameObjects.Graphics, x: number, y: number, slots: SlotGrid): void {
   const ring = 51;
   EDGES.forEach((edge) => {
-    [-1, 0, 1].forEach((offset, slotIndex) => {
+    const edgeSlots = slots[edge.id] ?? [];
+    slotOffsets(edgeSlots.length).forEach((offset, slotIndex) => {
       const angle = (Math.PI / 180) * (edge.angle + offset * 18);
-      const typeId = slots[edge.id]?.[slotIndex] ?? 'empty';
+      const typeId = edgeSlots[slotIndex] ?? 'empty';
       const chipX = x + Math.sin(angle) * ring;
       const chipY = y - 18 - Math.cos(angle) * ring * WORLD_TILT;
       drawHatchSocket(graphics, chipX, chipY, typeId, 12, typeId === 'empty' ? 0.5 : 0.95);
     });
   });
+}
+
+function slotOffsets(count: number): number[] {
+  if (count <= 1) return [0];
+  if (count === 2) return [-0.55, 0.55];
+  return [-1, 0, 1];
 }
 
 function drawHatchSocket(graphics: Phaser.GameObjects.Graphics, x: number, y: number, typeId: keyof typeof HATCH_TYPES, size: number, alpha: number): void {

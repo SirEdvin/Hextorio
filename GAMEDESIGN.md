@@ -54,8 +54,8 @@ The active engine direction is Phaser 3. The game is fundamentally 2D/isometric 
 - The player can take machines and items from any known storage network for placement/crafting.
 - The build rail only shows placeable buildings that currently exist in storage.
 - Buildings are placed by dragging stored building cards from the build rail onto an empty world hex.
-- Miners can only be placed on solid ore or crystal deposits. Fluid deposits require pumps instead of miners.
-- Placed buildings can be returned to storage when the active storage network has room for the building item.
+- Miners can only be placed on solid ore or crystal deposits. Pumps can only be placed on water tiles or oil deposits.
+- Placed buildings can be returned to storage when the active storage network has room for the building item and installed hatches are empty.
 - The first crafted machines should include miner, pump, smelter, bending machine, and steam turbine.
 - The first miner requires power immediately.
 - The early power challenge is to build pump plus steam turbine support before the miner can run.
@@ -71,7 +71,7 @@ The active engine direction is Phaser 3. The game is fundamentally 2D/isometric 
 
 - Cozy painterly isometric 2D, based on the existing design prototype.
 - Hex tiles are flat-top hexes projected with an isometric vertical squash.
-- Machines sit on a shared warm plinth with colored trim and a tier collar.
+- Machines sit on a shared warm plinth with family-colored trim; avoid visible MK or tier labels on machines.
 - Processing, extraction, fluid, network, logistics, and power machines should be visually distinct.
 - Network machines use violet trim instead of cyan.
 - Power machines use warm red-orange trim.
@@ -84,24 +84,26 @@ The active engine direction is Phaser 3. The game is fundamentally 2D/isometric 
 - Each machine occupies one hex tile.
 - Every machine has 6 edges: N, NE, SE, S, SW, NW.
 - Buildings do not have player-installed hatches by default.
-- No machine starts with installed hatches except special built-in-hatch buildings such as the mesh controller.
-- Player-installable hatches are crafted items and are tier-dependent.
-- Player-installable hatches are installed by dragging hatch items from the left hatch inventory section onto hatch sockets in the selected machine inspector.
+- No machine starts with player-installed hatches except special built-in-hatch buildings such as the mesh controller, storage container, storage tank, and battery buffer.
+- Player-installable hatches are crafted items with explicit storage and throughput rates.
+- Player-installable hatches are installed by dragging hatch items from the left hatch inventory section onto hatch sockets in the selected machine inspector or the selected machine's world hatch wheel.
 - Player-installed hatches can be rearranged by dragging them between machine inspector sockets; filters and stored contents move with the hatch.
 - Player-installed hatches can be removed from the selected machine inspector when their local buffer is empty; removed hatches return to workshop storage.
+- Returning a machine also returns its empty installed hatches to workshop storage.
 - Some special buildings have predefined built-in hatches that cannot be changed by the player.
-- Built-in hatches are part of the building definition, not inventory items.
+- Built-in hatches are part of the building definition, not inventory items, and are not refunded separately when the building is returned.
 - The first and easiest hatch tier is bronze.
-- Machines do not own item, fluid, or EU storage directly; installed hatches own all local machine buffers.
+- Machines generally do not own item, fluid, or EU storage directly; installed or built-in hatches own local machine buffers.
 - Bronze item hatches buffer 100 items, and all buffered items must be a single item type.
 - Bronze fluid hatches buffer 8000 mB, and all buffered fluid must be a single fluid type.
 - LV energy input/output hatches buffer 38400 EU and transfer 32 EU/t.
 - Item and fluid hatches can be filtered by the player. Output insertion only succeeds when the output matches the hatch filter, or when the hatch has no filter.
 - Machines fill matching hatches in deterministic edge order: N, NE, SE, S, SW, NW, then by slot index on that edge.
 - Hatch types include item input, item output, fluid input, fluid output, mesh link, mesh pattern, energy input, energy output, parallel, and upgrade.
-- Machine tier, recipe access, power limits, and throughput should come from the machine tier plus installed hatch tiers, not from default free hatches.
-- The shared machine base has tier notches and an LED color based on tier.
-- Higher tier should eventually affect power limits, speed, recipe access, and overclock behavior.
+- Storage Containers have fixed item input and item output hatches on every edge, route input buffers into output buffers, and accept at most five distinct stored item types.
+- Storage Tanks have fixed fluid input and fluid output hatches on every edge, route input buffers into output buffers, and accept at most five distinct stored fluid types.
+- Battery Buffers have fixed energy input and energy output hatches on every edge and route input EU into output EU buffers using LV hatch transfer limits.
+- Machine definitions should not expose MK-style tier labels; recipe access, power limits, and throughput should come from machine behavior and installed hatch/tooling constraints.
 
 ## Machine Families
 
@@ -109,8 +111,8 @@ The active engine direction is Phaser 3. The game is fundamentally 2D/isometric 
 - Processing: smelter, macerator, assembler, centrifuge, reactor, bender, rolling mill, ore washer.
 - Fluid: pump, ore washer, reactor, centrifuge.
 - Network: mesh controller, storage controller, capacity expander.
-- Logistics: quantum crate and future conveyors/pipes/storage parts.
-- Power: steam turbine and future generators.
+- Logistics: storage container and future conveyors/pipes/storage parts.
+- Power: steam turbine, battery buffer, and future generators.
 
 ## Current Prototype Loop
 
@@ -118,30 +120,36 @@ The active engine direction is Phaser 3. The game is fundamentally 2D/isometric 
 - The player drags stored buildings from the build rail and drops them on empty hexes.
 - Deposits are selected first, then manually mined from the inspector.
 - The simulation ticks every second in the current prototype.
-- The current test scope starts with a manual generator, rotary drill/basic miner, pump, steam turbine, smelter, bending machine, starter hatches, 64 LV energy cables, 64 tin item pipes, and 64 copper fluid pipes so power/logistics overlays can be tested quickly.
+- The current test scope starts with two manual generators, rotary drill/basic miner, pump, steam turbine, storage container, storage tank, battery buffer, smelter, bending machine, starter hatches, 64 LV energy cables, 64 tin item pipes, and 64 copper fluid pipes so power/logistics overlays can be tested quickly.
 - Power is stored in installed energy hatches, not in the air or in machine bodies; there is no global electricity buffer.
 - LV energy input/output hatches store 38400 EU and move 32 EU/t.
-- LV energy cables connect adjacent machines edge-to-edge when the source has an energy output hatch and the target has an energy input hatch on the opposing side.
-- Energy and logistics connections are created through world overlay modes rather than inspector install buttons.
-- In an overlay mode, the player selects a cable or pipe from the left panel, then drags from one visible hatch endpoint to an adjacent opposing compatible hatch endpoint.
-- Energy overlays show energy hatches; logistics overlays show item/fluid hatches filtered by the selected pipe medium when a pipe is selected.
+- LV energy cables create networks across machine and empty connector tiles; energy moves between installed energy output/input hatches connected to the same cable network.
+- Energy, item logistics, and fluid logistics connections are created through separate world overlay modes rather than inspector install buttons.
+- In an overlay mode, the player selects a cable or matching pipe from the left panel, then drags from one visible hatch endpoint to a compatible hatch endpoint or clicks world tiles to run connector paths.
+- Repeating an already-covered connector path in the matching overlay removes those cable or pipe segments and returns the items to workshop storage.
+- Overlay hotkeys are 1 for Build, 2 for Energy, 3 for Item Logistics, and 4 for Fluid Logistics.
+- Energy overlays show energy hatches, item logistics overlays show item hatches, and fluid logistics overlays show fluid hatches.
+- The Logistics tab summarizes connector inventory, placed cable/pipe segments, empty connector tiles that block machine placement, and current network counts.
 - Overlay hatch endpoints are drawn closer to their owning machine than the normal hatch wheel so opposing hatches on neighboring machines do not overlap during selection.
-- Clicking a non-machine tile in an overlay mode clears the right-side inspector selection rather than inspecting that tile.
-- Logistics overlay currently records and draws item/fluid pipe links; actual item/fluid transfer through those links is future work.
+- Empty connector tiles can host cables and multiple pipe networks but cannot later host a machine.
+- Logistics pipe networks move item/fluid hatch contents between matching output/input hatches using the selected pipe's medium and rate.
+- Pipe drawing includes moving item/fluid pulses only for actual transferred contents, moving from the output machine toward the input machine along that pipe network.
+- The power HUD treats disconnected cable groups and uncabled machine hatches as separate local power grids instead of merging all EU hatches into one global number.
 - Machine outputs stay inside installed output hatches unless a logistics route or manual collection moves them.
-- The rotary drill requires an energy input hatch and an item output hatch; it drains EU from input hatches and stores mined output in item output hatches.
-- Turbines generate power from steam or water placeholders.
+- The rotary drill requires an energy input hatch and an item output hatch; it drains 8 EU/t from input hatches and stores mined output in item output hatches.
+- Pumps require an energy input hatch and fluid output hatch; water-tile pumps produce Water and oil-deposit pumps produce Oil.
+- Steam turbines require item input, fluid input, and energy output hatches; one Coal fuels 4 seconds, each second consumes 250 mB Water and produces 32 EU/t.
 - Machines consume power and simple inventory inputs to produce outputs.
 - Parallel hatches increase cycles per tick in the current simplified model.
-- Storage and network machines currently affect HUD stats more than actual routing.
-- Current prototype hatches are crafted/installed items with local storage behavior; item/fluid pipe routing beyond adjacent LV energy cable transfer is still future work.
+- Storage Container, Storage Tank, and Battery Buffer are fixed-hatch routing machines for early item, fluid, and EU buffering.
+- Current prototype hatches are crafted/installed or built-in buffers with local storage behavior; connector paths can span empty logistics tiles.
 - Materials are defined in JSON; standard material forms and material-part recipes are generated from material-set metadata.
 - Hand-authored recipe JSON should be reserved for special recipes such as alloys, rotors, buildings, logistics kits, objectives, and bespoke machine behavior.
 
 ## Resource And Recipe Direction
 
 - Surface deposits exist for ores and crystals.
-- Current deposits include iron, copper, gold, nickel, tin, zinc, aluminum, salt, quartz, diamond, apatite, and oil.
+- Current deposits include iron, coal, copper, gold, nickel, tin, zinc, aluminum, salt, quartz, diamond, apatite, and oil.
 - Deposits are infinite.
 - Material/item definitions are loaded from JSON and should be the source of truth for item names, short labels, categories, tiers, and tags.
 - Metals and crystals are defined as material sets with generated forms instead of manually listing every ore, dust, ingot, plate, rod, screw, wire, pipe, or polished item.
@@ -175,6 +183,9 @@ These are initial working recipes for the first objective. They can be rebalance
 - Basic centrifuge: 6 iron plates, 2 copper rods, 1 tin rotor, 1 polished quartz.
 - Basic solidifier: 5 iron plates, 2 tin plates, 1 copper pipe, 1 polished quartz.
 - Basic miner: 5 iron plates, 3 copper rods, 1 quartz.
+- Storage container: 4 iron plates, 2 tin item pipes, 2 bronze screws.
+- Storage tank: 4 iron plates, 2 copper fluid pipes, 2 bronze screws.
+- Battery buffer: 4 bronze plates, 4 copper wires, 1 polished quartz.
 - Item pipe kit: 2 tin plates, 1 tin rod. Adds starter item-pipe capacity to logistics tiles.
 - Fluid pipe kit: 2 copper plates, 1 copper pipe. Adds starter fluid-pipe capacity to logistics tiles.
 - LV energy cable: 2 copper wires, 1 tin plate. Carries 32 EU/t in the starter prototype.
@@ -234,21 +245,17 @@ These are initial working recipes for the first objective. They can be rebalance
 - The player chooses the active storage network through a menu.
 - Switching between discovered storage networks should be effortless.
 
-## Tier And Voltage Direction
+## Voltage Direction
 
-- Voltage and tier are for recipe and machine gating.
+- Voltage and explicit machine/hatch requirements are for recipe and machine gating.
 - Voltage should not cause explosions or hard destructive failures.
-- Tier gating should communicate clearly why a recipe or machine cannot run.
-- Higher tiers can later unlock recipes, increase throughput, improve efficiency, or support advanced hatches.
-- All machines are tier 1 by default.
-- Tier 1 machines craft tier 0 manual/basic recipes quickly.
-- Upgrading a machine tier overclocks it: each tier upgrade consumes 4x electricity and crafts 4x faster.
-- Overclocking should be predictable and visible in the machine UI.
+- Gating should communicate clearly why a recipe or machine cannot run.
+- Advanced hatches or explicit upgrades may later increase throughput or improve efficiency without adding MK-style machine labels.
 
 ## Pipe And Hatch Logistics Direction
 
 - Pipes are configured through machine hatches.
-- There are no individual pipe tiles.
+- There are no placeable pipe-tile buildings; empty world hexes become logistics tiles when connector paths run through them.
 - Logistics tiles can contain a nearly unlimited amount of item pipes, fluid pipes, network connections, and related logistics infrastructure.
 - Pipes create networks from input and output hatches through logistics tiles rather than acting as simple one-tile conveyors.
 - Each item/fluid hatch can configure filters.
@@ -267,8 +274,8 @@ These are initial working recipes for the first objective. They can be rebalance
 - Left rail shows build options and inventory.
 - The left rail separates tools from general inventory: hatches live in a hatch section, cables/pipes live in connection tools, and those items are hidden from the general inventory list.
 - Right rail shows selection details, hatches, recipe data, and adjacency notes.
-- Topbar overlay toggles are modes on the world view, not separate pages; active overlays highlight connectable machines and current connection source.
-- Right rail machine hatch sockets are direct drag/drop targets. Dragging over a socket previews that hatch on the selected machine's world hatch wheel. Clicking a non-empty player-installed hatch removes it if the buffer is empty.
+- Topbar overlay toggles are modes on the world view, not separate pages; active overlays highlight connectable machines and current connection source, and 1/2/3 switch Build/Energy/Logistics.
+- Right rail machine hatch sockets and the selected machine's world hatch wheel are direct drag/drop targets. Dragging over either target previews that hatch on the selected machine's world hatch wheel. Clicking a non-empty player-installed hatch removes it if the buffer is empty.
 - Bottom statusbar shows objective progress, storage availability, and short contextual help.
 - Future modal/config UI should edit installed edge hatches spatially and clearly show edge direction.
 - Non-world HUD pages disable Phaser world input so UI clicks cannot select world tiles underneath.

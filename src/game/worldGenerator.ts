@@ -63,6 +63,7 @@ const STARTER_TERRAIN: Record<string, TerrainId> = {
 
 const STARTER_DEPOSITS: DepositPlacement[] = [
   { q: -2, r: 2, depositId: 'iron', richness: 3 },
+  { q: 0, r: 1, depositId: 'coal', richness: 3 },
   { q: -3, r: 2, depositId: 'copper', richness: 2 },
   { q: -4, r: 3, depositId: 'gold', richness: 1 },
   { q: -3, r: 3, depositId: 'nickel', richness: 2 },
@@ -162,12 +163,13 @@ function randomDeposit(q: number, r: number, terrain: TerrainId, seed: number): 
 }
 
 function pickOre(roll: number): DepositId {
-  if (roll < 0.28) return 'iron';
-  if (roll < 0.46) return 'copper';
-  if (roll < 0.6) return 'tin';
-  if (roll < 0.72) return 'zinc';
-  if (roll < 0.84) return 'nickel';
-  if (roll < 0.94) return 'aluminum';
+  if (roll < 0.2) return 'iron';
+  if (roll < 0.32) return 'coal';
+  if (roll < 0.5) return 'copper';
+  if (roll < 0.64) return 'tin';
+  if (roll < 0.75) return 'zinc';
+  if (roll < 0.86) return 'nickel';
+  if (roll < 0.95) return 'aluminum';
   return 'gold';
 }
 

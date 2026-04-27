@@ -161,8 +161,12 @@ button { font: inherit; }
   background: #9b532c;
 }
 
-.overlay-mode.logistics.active {
+.overlay-mode.item-logistics.active {
   background: #3f7845;
+}
+
+.overlay-mode.fluid-logistics.active {
+  background: #326d86;
 }
 
 .tab {
@@ -317,6 +321,133 @@ button { font: inherit; }
   border-left: 1px solid var(--rail-line);
   overflow: hidden;
 }
+
+.logistics-page {
+  grid-column: 2 / 4;
+  grid-row: 2;
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px 20px;
+  border-left: 1px solid var(--rail-line);
+  overflow: hidden;
+}
+
+.logistics-dashboard {
+  display: grid;
+  grid-template-columns: minmax(240px, 0.8fr) minmax(320px, 1fr);
+  gap: 12px;
+  min-height: 0;
+  overflow: auto;
+}
+
+.logistics-stat-grid {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.logistics-stat-card {
+  display: grid;
+  gap: 5px;
+  min-height: 100px;
+  padding: 13px 14px;
+  border: 1px solid var(--rail-line);
+  border-radius: 12px;
+  background: #f7eee0;
+}
+
+.logistics-stat-card span,
+.network-row em,
+.logistics-help {
+  color: var(--ink-3);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.logistics-stat-card b {
+  font-family: var(--font-display);
+  font-size: 34px;
+  line-height: 0.95;
+}
+
+.logistics-stat-card em {
+  color: var(--ink-2);
+  font-style: normal;
+}
+
+.logistics-stat-card.energy { border-color: rgba(240, 161, 71, 0.42); background: #fff0dc; }
+.logistics-stat-card.item { border-color: rgba(114, 201, 122, 0.42); background: #eef8e9; }
+.logistics-stat-card.fluid { border-color: rgba(74, 155, 194, 0.42); background: #eef8fb; }
+.logistics-stat-card.blocked { border-color: rgba(157, 99, 217, 0.34); background: #f7efff; }
+
+.logistics-section {
+  min-height: 0;
+  padding: 14px;
+  border: 1px solid var(--rail-line);
+  border-radius: 12px;
+  background: rgba(251, 244, 232, 0.78);
+}
+
+.logistics-page .connection-tools .panel-title {
+  display: none;
+}
+
+.logistics-page .connector-grid {
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+}
+
+.logistics-help {
+  margin: 10px 0 0;
+  line-height: 1.45;
+  text-transform: none;
+}
+
+.network-list {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.network-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 12px;
+  align-items: center;
+  padding: 10px 11px;
+  border: 1px solid var(--rail-line);
+  border-radius: 9px;
+  background: #f7eee0;
+}
+
+.network-row + .network-row {
+  margin-top: 6px;
+}
+
+.network-row b {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.network-row span {
+  color: var(--ink-2);
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+
+.network-row em {
+  grid-column: 1 / -1;
+  text-transform: none;
+}
+
+.network-row.fluid { border-color: rgba(74, 155, 194, 0.38); background: #eef8fb; }
+.network-row.item { border-color: rgba(114, 201, 122, 0.36); background: #f1f8e9; }
 
 .page-title {
   display: flex;
@@ -581,6 +712,16 @@ button { font: inherit; }
 .connector-card.active {
   border-color: var(--violet);
   box-shadow: 0 0 0 2px rgba(183, 133, 239, 0.2);
+}
+
+.connector-card.item.active {
+  border-color: var(--green);
+  box-shadow: 0 0 0 2px rgba(114, 201, 122, 0.18);
+}
+
+.connector-card.fluid.active {
+  border-color: #4a9bc2;
+  box-shadow: 0 0 0 2px rgba(74, 155, 194, 0.18);
 }
 
 .connector-card:disabled {
@@ -1396,7 +1537,8 @@ button.slot-chip {
   .inventory-grid:not(.hatch-inventory), .panel-title.compact { display: none; }
   .inventory-grid.hatch-inventory { display: grid; grid-auto-flow: column; grid-auto-columns: 104px; grid-template-columns: none; overflow-x: auto; overflow-y: hidden; }
   .inspector-panel { max-height: 220px; border-left: 0; border-top: 1px solid var(--rail-line); }
-  .crafting-page { grid-column: 1; grid-row: 2; padding: 12px; border-left: 0; }
+  .crafting-page, .logistics-page { grid-column: 1; grid-row: 2; padding: 12px; border-left: 0; }
+  .logistics-dashboard, .logistics-stat-grid { grid-template-columns: 1fr; }
   .recipe-filter-panel { grid-template-columns: 1fr; }
   .recipe-category-tabs { justify-content: flex-start; }
   .crafting-page .craft-grid { grid-template-columns: 1fr; }

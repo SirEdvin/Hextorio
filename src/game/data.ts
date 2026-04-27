@@ -6,12 +6,12 @@ import { createWorld } from './worldGenerator';
 
 export type MachineFamily = 'extraction' | 'processing' | 'fluid' | 'network' | 'logistics' | 'power';
 export type TerrainId = 'grass' | 'dirt' | 'sand' | 'rock' | 'water' | 'shore' | 'baked';
-export type DepositId = 'iron' | 'gold' | 'copper' | 'nickel' | 'tin' | 'zinc' | 'aluminum' | 'salt' | 'quartz' | 'diamond' | 'apatite' | 'oil';
+export type DepositId = 'iron' | 'coal' | 'gold' | 'copper' | 'nickel' | 'tin' | 'zinc' | 'aluminum' | 'salt' | 'quartz' | 'diamond' | 'apatite' | 'oil';
 export type EdgeId = 'N' | 'NE' | 'SE' | 'S' | 'SW' | 'NW';
 export type HatchTypeId = 'item_in' | 'item_out' | 'fluid_in' | 'fluid_out' | 'me_link' | 'me_pattern' | 'energy_in' | 'energy_out' | 'parallel' | 'upgrade' | 'empty';
-export type MachineId = 'manual_generator' | 'smelter' | 'macerator' | 'assembler' | 'centrifuge' | 'distiller' | 'solidifier' | 'reactor' | 'bender' | 'rolling' | 'orewasher' | 'drill' | 'excavator' | 'pump' | 'controller' | 'netctrl' | 'netcap' | 'storage' | 'turbine';
+export type MachineId = 'manual_generator' | 'smelter' | 'macerator' | 'assembler' | 'centrifuge' | 'distiller' | 'solidifier' | 'reactor' | 'bender' | 'rolling' | 'orewasher' | 'drill' | 'excavator' | 'pump' | 'controller' | 'netctrl' | 'netcap' | 'storage' | 'storage_tank' | 'battery_buffer' | 'turbine';
 export type CableGrid = Record<EdgeId, boolean>;
-export type PipeGrid = Record<EdgeId, string | null>;
+export type PipeGrid = Record<EdgeId, string[]>;
 
 export interface HatchTypeDef {
   id: HatchTypeId;
@@ -59,7 +59,6 @@ export interface DepositPlacement extends AxialCoord {
 export interface MachineDef {
   id: MachineId;
   name: string;
-  tierLabel: string;
   power: number;
   family: MachineFamily;
   description: string;
@@ -410,25 +409,27 @@ export const HATCH_LIBRARY: HatchLibraryEntry[] = [
 ];
 
 export const MACHINES: Record<MachineId, MachineDef> = {
-  manual_generator: { id: 'manual_generator', name: 'Manual Generator', tierLabel: 'LV', power: -32, family: 'power', description: 'Click-cranked LV bridge generator.' },
-  smelter: { id: 'smelter', name: 'Arc Smelter', tierLabel: 'Mk II', power: 32, family: 'processing', description: 'Reduces dusts into ingots and slag.' },
-  macerator: { id: 'macerator', name: 'Macerator', tierLabel: 'Mk I', power: 32, family: 'processing', description: 'Grinds ore into high-yield dust.' },
-  assembler: { id: 'assembler', name: 'Hex Assembler', tierLabel: 'Mk III', power: 96, family: 'processing', description: 'Combines parts from multiple hatches.' },
-  centrifuge: { id: 'centrifuge', name: 'Centrifuge', tierLabel: 'Mk II', power: 32, family: 'processing', description: 'Separates fluids and isotope byproducts.' },
-  distiller: { id: 'distiller', name: 'Basic Distiller', tierLabel: 'Mk I', power: 32, family: 'fluid', description: 'Distills oil into raw rubber fractions.' },
-  solidifier: { id: 'solidifier', name: 'Basic Solidifier', tierLabel: 'Mk I', power: 32, family: 'fluid', description: 'Casts rubber into sheets.' },
-  reactor: { id: 'reactor', name: 'Chem Reactor', tierLabel: 'Mk II', power: 72, family: 'processing', description: 'Mixes fluids and items into compounds.' },
-  bender: { id: 'bender', name: 'Hydraulic Bender', tierLabel: 'Mk I', power: 32, family: 'processing', description: 'Bends ingots into plates.' },
-  rolling: { id: 'rolling', name: 'Rolling Mill', tierLabel: 'Mk II', power: 56, family: 'processing', description: 'Rolls ingots into thin sheets.' },
-  orewasher: { id: 'orewasher', name: 'Ore Washer', tierLabel: 'Mk I', power: 24, family: 'fluid', description: 'Rinses crushed ore for cleaner yield.' },
-  drill: { id: 'drill', name: 'Rotary Drill', tierLabel: 'Mk I', power: 32, family: 'extraction', description: 'Mines ore from the tile beneath it.' },
-  excavator: { id: 'excavator', name: 'Excavator', tierLabel: 'Mk II', power: 96, family: 'extraction', description: 'Strip-mines a broad mineral face.' },
-  pump: { id: 'pump', name: 'Aquifer Pump', tierLabel: 'Mk I', power: 32, family: 'fluid', description: 'Pulls water and process fluids.' },
-  controller: { id: 'controller', name: 'Mesh Controller', tierLabel: 'Q-Net', power: 0, family: 'network', description: 'Brain of a Hextorio Mesh network.' },
-  netctrl: { id: 'netctrl', name: 'Storage Controller', tierLabel: 'Q-Net', power: 16, family: 'network', description: 'Indexes and routes mesh storage.' },
-  netcap: { id: 'netcap', name: 'Capacity Expander', tierLabel: 'Q-256', power: 8, family: 'network', description: 'Adds channels and drive capacity.' },
-  storage: { id: 'storage', name: 'Quantum Crate', tierLabel: 'Q-256', power: 4, family: 'logistics', description: 'Stores bulk items in a compact cell.' },
-  turbine: { id: 'turbine', name: 'Steam Turbine', tierLabel: 'Mk II', power: -240, family: 'power', description: 'Generates EU from pressurized steam.' },
+  manual_generator: { id: 'manual_generator', name: 'Manual Generator', power: -32, family: 'power', description: 'Click-cranked bridge generator.' },
+  smelter: { id: 'smelter', name: 'Arc Smelter', power: 32, family: 'processing', description: 'Reduces dusts into ingots and slag.' },
+  macerator: { id: 'macerator', name: 'Macerator', power: 32, family: 'processing', description: 'Grinds ore into high-yield dust.' },
+  assembler: { id: 'assembler', name: 'Hex Assembler', power: 96, family: 'processing', description: 'Combines parts from multiple hatches.' },
+  centrifuge: { id: 'centrifuge', name: 'Centrifuge', power: 32, family: 'processing', description: 'Separates fluids and isotope byproducts.' },
+  distiller: { id: 'distiller', name: 'Basic Distiller', power: 32, family: 'fluid', description: 'Distills oil into raw rubber fractions.' },
+  solidifier: { id: 'solidifier', name: 'Basic Solidifier', power: 32, family: 'fluid', description: 'Casts rubber into sheets.' },
+  reactor: { id: 'reactor', name: 'Chem Reactor', power: 72, family: 'processing', description: 'Mixes fluids and items into compounds.' },
+  bender: { id: 'bender', name: 'Hydraulic Bender', power: 32, family: 'processing', description: 'Bends ingots into plates.' },
+  rolling: { id: 'rolling', name: 'Rolling Mill', power: 56, family: 'processing', description: 'Rolls ingots into thin sheets.' },
+  orewasher: { id: 'orewasher', name: 'Ore Washer', power: 24, family: 'fluid', description: 'Rinses crushed ore for cleaner yield.' },
+  drill: { id: 'drill', name: 'Rotary Drill', power: 8, family: 'extraction', description: 'Mines ore from the tile beneath it.' },
+  excavator: { id: 'excavator', name: 'Excavator', power: 96, family: 'extraction', description: 'Strip-mines a broad mineral face.' },
+  pump: { id: 'pump', name: 'Aquifer Pump', power: 8, family: 'fluid', description: 'Pulls water and oil into fluid output hatches.' },
+  controller: { id: 'controller', name: 'Mesh Controller', power: 0, family: 'network', description: 'Brain of a Hextorio Mesh network.' },
+  netctrl: { id: 'netctrl', name: 'Storage Controller', power: 16, family: 'network', description: 'Indexes and routes mesh storage.' },
+  netcap: { id: 'netcap', name: 'Capacity Expander', power: 8, family: 'network', description: 'Adds channels and drive capacity.' },
+  storage: { id: 'storage', name: 'Storage Container', power: 0, family: 'logistics', description: 'Stores up to five different item types with fixed item hatches.' },
+  storage_tank: { id: 'storage_tank', name: 'Storage Tank', power: 0, family: 'fluid', description: 'Stores up to five different fluids with fixed fluid hatches.' },
+  battery_buffer: { id: 'battery_buffer', name: 'Battery Buffer', power: 0, family: 'power', description: 'Buffers energy with fixed input and output hatches.' },
+  turbine: { id: 'turbine', name: 'Steam Turbine', power: -32, family: 'power', description: 'Burns water and coal into steady steam power.' },
 };
 
 export const TERRAINS: Record<TerrainId, TerrainDef> = {
@@ -443,6 +444,7 @@ export const TERRAINS: Record<TerrainId, TerrainDef> = {
 
 export const DEPOSITS: Record<DepositId, DepositDef> = {
   iron: { id: 'iron', name: 'Iron Ore', kind: 'ore', color: 0x8b7868, vein: 0x5d4b43, spec: 0xd0c4a4, item: 'Iron Ore' },
+  coal: { id: 'coal', name: 'Coal Ore', kind: 'ore', color: 0x3b3530, vein: 0x1f1b18, spec: 0x8f8a7d, item: 'Coal' },
   gold: { id: 'gold', name: 'Gold Ore', kind: 'ore', color: 0x7a6a45, vein: 0x4a3828, spec: 0xf0ca4f, item: 'Gold Ore' },
   copper: { id: 'copper', name: 'Copper Ore', kind: 'ore', color: 0x8a6045, vein: 0x5c3c31, spec: 0xd27d42, item: 'Copper Ore' },
   nickel: { id: 'nickel', name: 'Nickel Ore', kind: 'ore', color: 0x889170, vein: 0x5e674e, spec: 0xc8d09c, item: 'Nickel Ore' },
@@ -465,10 +467,14 @@ export const DEPOSIT_BY_KEY = WORLD.depositByKey;
 export const INITIAL_PLACEMENTS: MachinePlacement[] = [];
 
 export const BUILDABLE_MACHINE_IDS: MachineId[] = [
+  'controller',
   'manual_generator',
   'drill',
   'pump',
   'turbine',
+  'battery_buffer',
+  'storage',
+  'storage_tank',
   'smelter',
   'bender',
 ];
@@ -481,22 +487,32 @@ export const BUILD_ITEM_BY_MACHINE_ID: Partial<Record<MachineId, string>> = {
   smelter: 'Basic Smelter',
   bender: 'Bending Machine',
   turbine: 'Steam Turbine',
+  storage: 'Storage Container',
+  storage_tank: 'Storage Tank',
+  battery_buffer: 'Battery Buffer',
   distiller: 'Basic Distiller',
   centrifuge: 'Basic Centrifuge',
   solidifier: 'Basic Solidifier',
 };
 
 const MESH_CONTROLLER_SLOTS: SlotGrid = {
-  N: ['me_link', 'empty', 'empty'],
-  NE: ['me_link', 'empty', 'empty'],
-  SE: ['me_link', 'empty', 'empty'],
-  S: ['me_link', 'empty', 'empty'],
-  SW: ['me_link', 'empty', 'empty'],
-  NW: ['me_link', 'empty', 'empty'],
+  N: ['me_link'],
+  NE: ['me_link'],
+  SE: ['me_link'],
+  S: ['me_link'],
+  SW: ['me_link'],
+  NW: ['me_link'],
 };
+
+const ITEM_STORAGE_SLOTS: SlotGrid = fixedSideSlots('item_in', 'item_out');
+const FLUID_STORAGE_SLOTS: SlotGrid = fixedSideSlots('fluid_in', 'fluid_out');
+const BATTERY_BUFFER_SLOTS: SlotGrid = fixedSideSlots('energy_in', 'energy_out');
 
 export const DEFAULT_SLOTS: Partial<Record<MachineId, SlotGrid>> = {
   controller: MESH_CONTROLLER_SLOTS,
+  storage: ITEM_STORAGE_SLOTS,
+  storage_tank: FLUID_STORAGE_SLOTS,
+  battery_buffer: BATTERY_BUFFER_SLOTS,
 };
 
 export function cloneSlots(slots: SlotGrid): SlotGrid {
@@ -521,6 +537,17 @@ export function createEmptySlots(): SlotGrid {
   };
 }
 
+function fixedSideSlots(input: HatchTypeId, output: HatchTypeId): SlotGrid {
+  return {
+    N: [input, output],
+    NE: [input, output],
+    SE: [input, output],
+    S: [input, output],
+    SW: [input, output],
+    NW: [input, output],
+  };
+}
+
 export function createEmptyCables(): CableGrid {
   return {
     N: false,
@@ -534,12 +561,12 @@ export function createEmptyCables(): CableGrid {
 
 export function createEmptyPipes(): PipeGrid {
   return {
-    N: null,
-    NE: null,
-    SE: null,
-    S: null,
-    SW: null,
-    NW: null,
+    N: [],
+    NE: [],
+    SE: [],
+    S: [],
+    SW: [],
+    NW: [],
   };
 }
 
@@ -548,12 +575,18 @@ export function slotsForMachine(machineId: MachineId): SlotGrid {
 }
 
 export function compatibleHatchesForMachine(machineId: MachineId): HatchTypeId[] {
-  if (machineId === 'manual_generator' || machineId === 'turbine') return ['energy_out'];
+  if (hasFixedHatches(machineId)) return [];
+  if (machineId === 'manual_generator') return ['energy_out'];
+  if (machineId === 'turbine') return ['item_in', 'fluid_in', 'energy_out'];
   if (machineId === 'drill') return ['energy_in', 'item_out'];
-  if (machineId === 'controller') return [];
+  if (machineId === 'pump') return ['energy_in', 'fluid_out'];
   if (MACHINES[machineId].family === 'fluid') return ['fluid_in', 'fluid_out', 'energy_in', 'item_out'];
   if (MACHINES[machineId].family === 'network') return ['me_link', 'me_pattern', 'energy_in'];
   return ['item_in', 'item_out', 'energy_in', 'parallel', 'upgrade'];
+}
+
+export function hasFixedHatches(machineId: MachineId): boolean {
+  return machineId === 'controller' || machineId === 'storage' || machineId === 'storage_tank' || machineId === 'battery_buffer';
 }
 
 export function countHatches(slots: SlotGrid | undefined, hatchType: HatchTypeId): number {

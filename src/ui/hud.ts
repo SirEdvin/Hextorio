@@ -1,5 +1,5 @@
-import { BUILDABLE_MACHINE_IDS, BUILD_ITEM_BY_MACHINE_ID, compatibleHatchesForMachine, DEPOSITS, EDGES, ENERGY_TICKS_PER_SECOND, HATCH_TYPE_BY_ITEM, HATCH_TYPES, LV_CABLE_ITEM, MACHINES, MATERIAL_BY_NAME, TERRAINS, type CableGrid, type DepositPlacement, type EdgeId, type HatchTypeId, type MachineDef, type MachineId, type MachinePlacement, type ManualRecipeDef, type MaterialDef, type MapTile, type SlotGrid } from '../game/data';
-import type { MachineStateSnapshot } from '../game/systems/factory';
+import { BUILDABLE_MACHINE_IDS, BUILD_ITEM_BY_MACHINE_ID, compatibleHatchesForMachine, DEPOSITS, EDGES, ENERGY_TICKS_PER_SECOND, HATCH_TYPE_BY_ITEM, HATCH_TYPES, hasFixedHatches, LV_CABLE_ITEM, MACHINES, MATERIAL_BY_NAME, TERRAINS, type CableGrid, type DepositPlacement, type EdgeId, type HatchTypeId, type MachineDef, type MachineId, type MachinePlacement, type ManualRecipeDef, type MaterialDef, type MapTile, type SlotGrid } from '../game/data';
+import type { MachineStateSnapshot, PowerGridSnapshot } from '../game/systems/factory';
 
 interface ManualCraftJobView {
   id: number;
@@ -16,6 +16,26 @@ interface ManualCraftPlanView {
   direct: boolean;
   jobCount: number;
   missing: [string, number][];
+}
+
+export interface LogisticsPipeSummary {
+  item: string;
+  medium: 'item' | 'fluid';
+  rate: number;
+  unit: string;
+  segments: number;
+  networks: number;
+}
+
+export interface LogisticsSummary {
+  connectorTiles: number;
+  machineConnectorTiles: number;
+  energySegments: number;
+  energyNetworks: number;
+  pipeSegments: number;
+  itemPipeSegments: number;
+  fluidPipeSegments: number;
+  pipeNetworks: LogisticsPipeSummary[];
 }
 
 export interface HudState {
@@ -35,6 +55,8 @@ export interface HudState {
   reservedInventory: [string, number][];
   powerStored: number;
   powerCapacity: number;
+  powerGrids: PowerGridSnapshot[];
+  selectedPowerGridId: string | null;
   meshChannelsUsed: number;
   meshChannelsCapacity: number;
   storageSlotsUsed: number;
@@ -49,6 +71,7 @@ export interface HudState {
   activeNetworkName: string;
   manualGeneratorSeconds: number;
   objectiveComplete: boolean;
+  logisticsSummary: LogisticsSummary;
 }
 
 interface HudCallbacks {
@@ -63,6 +86,8 @@ interface HudCallbacks {
   moveHatch(fromEdgeId: EdgeId, fromSlotIndex: number, toEdgeId: EdgeId, toSlotIndex: number): void;
   removeHatch(edgeId: EdgeId, slotIndex: number): void;
   previewHatch(edgeId: EdgeId | null, slotIndex: number | null, hatchType: HatchTypeId | null): void;
+  previewHatchAt(clientX: number, clientY: number, hatchType: HatchTypeId): boolean;
+  dropHatchAt(clientX: number, clientY: number, hatchType: HatchTypeId, fromEdgeId?: EdgeId, fromSlotIndex?: number): boolean;
   collectMachineBuffer(): void;
   setHatchFilter(hatchId: string, filter: string): void;
   setConnectionMode(mode: ConnectionMode): void;
@@ -73,8 +98,8 @@ interface HudCallbacks {
   pageChanged(page: HudPage): void;
 }
 
-export type HudPage = 'world' | 'crafting';
-export type ConnectionMode = 'none' | 'energy' | 'logistics';
+export type HudPage = 'world' | 'crafting' | 'logistics';
+export type ConnectionMode = 'none' | 'energy' | 'item_logistics' | 'fluid_logistics';
 
 export class HudController {
   private activePage: HudPage = 'world';
@@ -108,14 +133,14 @@ export class HudController {
     this.root.innerHTML = `
       ${this.renderTopbar(state)}
       ${this.activePage === 'world' ? this.renderBuildPanel(state) : this.renderStoragePanel(state)}
-      ${this.activePage === 'world' ? this.renderInspector(state) : this.renderCraftingPage(state)}
+      ${this.renderMainPanel(state)}
       ${this.renderStatusbar(state)}
     `;
 
     this.root.querySelectorAll<HTMLButtonElement>('[data-page]').forEach((button) => {
       button.addEventListener('click', () => {
         const page = button.dataset.page;
-        if (page === 'world' || page === 'crafting') {
+        if (page === 'world' || page === 'crafting' || page === 'logistics') {
           this.activePage = page;
           this.callbacks.pageChanged(page);
           if (this.lastState) this.update(this.lastState);
@@ -311,7 +336,10 @@ export class HudController {
       const slot = dropTarget instanceof HTMLElement ? dropTarget.closest<HTMLElement>('[data-hatch-drop-edge]') : null;
       const edge = slot?.dataset.hatchDropEdge;
       const slotIndex = Number(slot?.dataset.hatchDropIndex ?? -1);
-      if (!isEdgeId(edge)) return;
+      if (!isEdgeId(edge)) {
+        this.callbacks.dropHatchAt(upEvent.clientX, upEvent.clientY, hatchType, isEdgeId(sourceEdge) ? sourceEdge : undefined, Number.isInteger(sourceSlotIndex) ? sourceSlotIndex : undefined);
+        return;
+      }
 
       if (isEdgeId(sourceEdge) && Number.isInteger(sourceSlotIndex)) {
         this.callbacks.moveHatch(sourceEdge, sourceSlotIndex, edge, slotIndex);
@@ -335,7 +363,7 @@ export class HudController {
       return;
     }
 
-    this.callbacks.previewHatch(null, null, null);
+    if (!this.callbacks.previewHatchAt(clientX, clientY, hatchType)) this.callbacks.previewHatch(null, null, null);
   }
 
   private moveDragGhost(clientX: number, clientY: number): void {
@@ -349,11 +377,15 @@ export class HudController {
   }
 
   private renderTopbar(state: HudState): string {
-    const powerPercent = Math.round((state.powerStored / Math.max(1, state.powerCapacity)) * 100);
-    const powerText = state.powerCapacity > 0 ? `${Math.round(state.powerStored)} / ${state.powerCapacity} hatch EU` : 'no EU hatch buffers';
+    const selectedPowerGrid = state.selectedPowerGridId ? state.powerGrids.find((grid) => grid.id === state.selectedPowerGridId) : undefined;
+    const shownPowerGrid = selectedPowerGrid ?? (state.powerGrids.length === 1 ? state.powerGrids[0] : undefined);
+    const powerPercent = shownPowerGrid ? Math.round((shownPowerGrid.stored / Math.max(1, shownPowerGrid.capacity)) * 100) : 0;
+    const powerText = shownPowerGrid
+      ? `${Math.round(shownPowerGrid.stored)} / ${shownPowerGrid.capacity} EU (${shownPowerGrid.label})`
+      : state.powerGrids.length > 1 ? `${state.powerGrids.length} separate grids` : 'no EU hatch buffers';
     const storageText = `${state.inventory.length} workshop stacks`;
     const build = state.connectionMode !== 'none'
-      ? `${state.connectionMode === 'energy' ? 'Energy' : 'Logistics'} overlay${state.selectedConnectorItem ? `: ${state.selectedConnectorItem}` : ''}`
+      ? `${connectionModeLabel(state.connectionMode)} overlay${state.selectedConnectorItem ? `: ${state.selectedConnectorItem}` : ''}`
       : state.buildMachineId ? `Placing ${MACHINES[state.buildMachineId].name}` : 'Drag buildings from Build';
 
     return `
@@ -366,13 +398,14 @@ export class HudController {
         <nav class="tabs" aria-label="Main sections">
           <button class="tab ${this.activePage === 'world' ? 'active' : ''}" data-page="world" type="button">World</button>
           <button class="tab ${this.activePage === 'crafting' ? 'active' : ''}" data-page="crafting" type="button">Manual Crafting</button>
-          <button class="tab" type="button" disabled>Logistics</button>
+          <button class="tab ${this.activePage === 'logistics' ? 'active' : ''}" data-page="logistics" type="button">Logistics</button>
           <button class="tab" type="button" disabled>Mesh</button>
         </nav>
         <div class="overlay-switch" aria-label="World overlay modes">
           <button class="overlay-mode ${state.connectionMode === 'none' ? 'active' : ''}" data-connection-mode="none" type="button">Build</button>
           <button class="overlay-mode energy ${state.connectionMode === 'energy' ? 'active' : ''}" data-connection-mode="energy" type="button">Energy</button>
-          <button class="overlay-mode logistics ${state.connectionMode === 'logistics' ? 'active' : ''}" data-connection-mode="logistics" type="button">Logistics</button>
+          <button class="overlay-mode item-logistics ${state.connectionMode === 'item_logistics' ? 'active' : ''}" data-connection-mode="item_logistics" type="button">Items</button>
+          <button class="overlay-mode fluid-logistics ${state.connectionMode === 'fluid_logistics' ? 'active' : ''}" data-connection-mode="fluid_logistics" type="button">Fluids</button>
         </div>
         <div class="topbar-spacer"></div>
         <div class="resource-strip">
@@ -403,7 +436,7 @@ export class HudController {
         <button class="machine-card${active}" data-build="${machineId}" type="button">
           <span class="machine-glyph ${machine.family}"></span>
           <strong>${escapeHtml(machine.name)}</strong>
-          <small>${escapeHtml(machine.tierLabel)} | ${buildItem ? `${count} stored | drag to place` : 'locked'}</small>
+          <small>${buildItem ? `${count} stored | drag to place` : 'locked'}</small>
         </button>
       `;
     }).join('');
@@ -426,16 +459,19 @@ export class HudController {
     const pipeItems = state.inventory.filter(([item, amount]) => amount > 0 && MATERIAL_BY_NAME[item]?.pipe);
     const source = state.connectionSourceKey ? `source ${state.connectionSourceKey}` : 'no source';
     const cableCard = `<button class="connector-card ${state.selectedConnectorItem === LV_CABLE_ITEM ? 'active' : ''}" data-select-connector="${escapeHtml(LV_CABLE_ITEM)}" data-connector-mode="energy" type="button" ${cableCount <= 0 ? 'disabled' : ''}><b>LV Cable</b><em>${cableCount} stored</em></button>`;
-    const pipeCards = pipeItems.map(([item, amount]) => {
+    const renderPipeCards = (medium: 'item' | 'fluid') => pipeItems.filter(([item]) => MATERIAL_BY_NAME[item]?.pipe?.medium === medium).map(([item, amount]) => {
       const pipe = MATERIAL_BY_NAME[item]?.pipe;
-      return `<button class="connector-card ${state.selectedConnectorItem === item ? 'active' : ''}" data-select-connector="${escapeHtml(item)}" data-connector-mode="logistics" type="button"><b>${escapeHtml(pipe?.medium === 'fluid' ? 'Fluid Pipe' : 'Item Pipe')}</b><em>${amount} ${escapeHtml(item)}</em></button>`;
+      const mode = medium === 'fluid' ? 'fluid_logistics' : 'item_logistics';
+      return `<button class="connector-card ${medium} ${state.selectedConnectorItem === item ? 'active' : ''}" data-select-connector="${escapeHtml(item)}" data-connector-mode="${mode}" type="button"><b>${escapeHtml(pipe?.medium === 'fluid' ? 'Fluid Pipe' : 'Item Pipe')}</b><em>${amount} ${escapeHtml(item)}</em></button>`;
     }).join('');
+    const itemPipeCards = renderPipeCards('item');
+    const fluidPipeCards = renderPipeCards('fluid');
 
     return `
       <div class="connection-tools">
         <div class="panel-title compact"><span>Connections</span><em>${escapeHtml(source)}</em></div>
-        <p class="connection-help">Pick a cable or pipe, then click two adjacent machines in the world overlay.</p>
-        <div class="connector-grid">${cableCard}${pipeCards || '<span class="connector-empty">Craft pipes for logistics links.</span>'}</div>
+        <p class="connection-help">Pick a cable, item pipe, or fluid pipe. Item and fluid logistics use separate overlays and hatch targets.</p>
+        <div class="connector-grid">${cableCard}${itemPipeCards || '<span class="connector-empty">Craft item pipes for item links.</span>'}${fluidPipeCards || '<span class="connector-empty">Craft fluid pipes for fluid links.</span>'}</div>
       </div>
     `;
   }
@@ -449,12 +485,18 @@ export class HudController {
     `;
   }
 
+  private renderMainPanel(state: HudState): string {
+    if (this.activePage === 'world') return this.renderInspector(state);
+    if (this.activePage === 'logistics') return this.renderLogisticsPage(state);
+    return this.renderCraftingPage(state);
+  }
+
   private renderHatchInventory(state: HudState): string {
     const entries = state.inventory.filter(([item, amount]) => amount > 0 && HATCH_TYPE_BY_ITEM[item]);
     if (entries.length === 0) return '';
 
     return `
-      <div class="panel-title compact"><span>Hatches</span><em>Drag to inspector</em></div>
+      <div class="panel-title compact"><span>Hatches</span><em>Drag to sockets</em></div>
       <div class="inventory-grid hatch-inventory">${this.renderInventoryEntries(entries, state.reservedInventory)}</div>
     `;
   }
@@ -470,6 +512,54 @@ export class HudController {
           <span>${state.manualCraftQueue.length} queued</span>
         </div>
         ${this.renderManualCrafting(state)}
+      </main>
+    `;
+  }
+
+  private renderLogisticsPage(state: HudState): string {
+    const summary = state.logisticsSummary;
+    const renderPipeRows = (medium: 'item' | 'fluid') => summary.pipeNetworks.filter((pipe) => pipe.medium === medium).map((pipe) => {
+      return `
+        <div class="network-row ${pipe.medium}">
+          <b>${escapeHtml(pipe.item)}</b>
+          <span>${pipe.segments} segment${pipe.segments === 1 ? '' : 's'}</span>
+          <em>${pipe.networks} network${pipe.networks === 1 ? '' : 's'} | ${pipe.rate} ${escapeHtml(pipe.unit)}</em>
+        </div>
+      `;
+    }).join('');
+    const itemPipeRows = renderPipeRows('item');
+    const fluidPipeRows = renderPipeRows('fluid');
+
+    return `
+      <main class="page-panel logistics-page">
+        <div class="page-title">
+          <div>
+            <h2>Logistics</h2>
+            <p>Connector paths live on world hexes. Empty connector tiles can carry energy cables and many pipe networks, but they cannot host machines afterward. Selecting an already-covered path removes it.</p>
+          </div>
+          <span>${summary.connectorTiles} connector tiles</span>
+        </div>
+        <section class="logistics-dashboard">
+          <div class="logistics-stat-grid">
+            <article class="logistics-stat-card energy"><span>Energy Cable</span><b>${summary.energySegments}</b><em>${summary.energyNetworks} network${summary.energyNetworks === 1 ? '' : 's'}</em></article>
+            <article class="logistics-stat-card item"><span>Item Pipe</span><b>${summary.itemPipeSegments}</b><em>${summary.pipeNetworks.filter((pipe) => pipe.medium === 'item').length} item pipe type${summary.pipeNetworks.filter((pipe) => pipe.medium === 'item').length === 1 ? '' : 's'}</em></article>
+            <article class="logistics-stat-card fluid"><span>Fluid Pipe</span><b>${summary.fluidPipeSegments}</b><em>${summary.pipeNetworks.filter((pipe) => pipe.medium === 'fluid').length} fluid pipe type${summary.pipeNetworks.filter((pipe) => pipe.medium === 'fluid').length === 1 ? '' : 's'}</em></article>
+            <article class="logistics-stat-card blocked"><span>Blocked Empty Tiles</span><b>${summary.connectorTiles}</b><em>${summary.machineConnectorTiles} machine edge tile${summary.machineConnectorTiles === 1 ? '' : 's'}</em></article>
+          </div>
+          <section class="logistics-section">
+            <div class="panel-title"><span>Connector Inventory</span><em>select tools</em></div>
+            ${this.renderConnectionTools(state)}
+            <p class="logistics-help">Select a connector here, switch to the World tab, then use the matching overlay to place or remove paths. Hotkeys: 1 Build, 2 Energy, 3 Items, 4 Fluids.</p>
+          </section>
+          <section class="logistics-section network-list item">
+            <div class="panel-title"><span>Item Pipe Networks</span><em>${summary.itemPipeSegments} segments</em></div>
+            ${itemPipeRows || '<p class="empty-note">No item pipe networks placed yet. Use the Items overlay to drag between item hatches.</p>'}
+          </section>
+          <section class="logistics-section network-list fluid">
+            <div class="panel-title"><span>Fluid Pipe Networks</span><em>${summary.fluidPipeSegments} segments</em></div>
+            ${fluidPipeRows || '<p class="empty-note">No fluid pipe networks placed yet. Use the Fluids overlay to drag between fluid hatches.</p>'}
+          </section>
+        </section>
       </main>
     `;
   }
@@ -514,7 +604,7 @@ export class HudController {
     const slots = state.slots;
     const machineState = state.selectedMachineState;
     const hatchCount = slots ? EDGES.reduce((total, edge) => total + slots[edge.id].filter((slot) => slot !== 'empty').length, 0) : 0;
-    const fixedHatches = machine.id === 'controller';
+    const fixedHatches = hasFixedHatches(machine.id);
     const buildItem = BUILD_ITEM_BY_MACHINE_ID[machine.id];
     const workSeconds = machineState?.workSeconds ?? 0;
     const hasCollectableOutput = machineState?.hatches.some((hatch) => hatch.typeId === 'item_out' && hatch.stored > 0) ?? false;
@@ -525,7 +615,7 @@ export class HudController {
         <div class="hero-row">
           <span class="machine-glyph large ${machine.family}"></span>
           <div>
-            <strong>${escapeHtml(machine.tierLabel)} | ${escapeHtml(machine.family)}</strong>
+            <strong>${escapeHtml(machine.family)}</strong>
             <p>${escapeHtml(machine.description)}</p>
           </div>
         </div>
@@ -910,7 +1000,14 @@ function isHatchTypeId(value: string | undefined): value is HatchTypeId {
 }
 
 function isConnectionMode(value: string | undefined): value is ConnectionMode {
-  return value === 'none' || value === 'energy' || value === 'logistics';
+  return value === 'none' || value === 'energy' || value === 'item_logistics' || value === 'fluid_logistics';
+}
+
+function connectionModeLabel(mode: ConnectionMode): string {
+  if (mode === 'energy') return 'Energy';
+  if (mode === 'item_logistics') return 'Item logistics';
+  if (mode === 'fluid_logistics') return 'Fluid logistics';
+  return 'Build';
 }
 
 function isFilterableHatch(value: HatchTypeId): boolean {

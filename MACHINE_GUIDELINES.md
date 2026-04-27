@@ -12,7 +12,7 @@ Every machine is a **stacked SVG** with three vertical zones, drawn back-to-fron
 ┌─────────────────────┐
 │      TOP RIG        │  ← the "personality" — drum, arm, orb, drill, pipe
 ├─────────────────────┤
-│      COLLAR         │  ← tier ring + cyan accent + control panel
+│      COLLAR         │  ← family accent + control panel
 ├─────────────────────┤
 │      PLINTH         │  ← cozy hex prism base (the new MachineBase)
 └─────────────────────┘
@@ -33,29 +33,10 @@ The base is **shared across every machine** — do not redraw it. It renders:
   scaled to ~72% so it floats inside the tile.
 - Three visible side faces (left/right darker, center lighter) for a chunky
   3/4 view.
-- A **wraparound cyan trim band** around the front, with a soft glow halo.
-- A **tier collar ring** (new) — a stack of 1–5 small notches around the upper
-  rim that reads the machine's tier from its installed Energy hatch.
+- A **wraparound family-colored trim band** around the front, with a soft glow halo.
 - A **control panel** (new) — a tiny rounded square on the front-center face
   with a single LED.
 - A drop shadow ellipse beneath.
-
-### Tier-driven look
-
-The plinth changes subtly as the tier rises. Tier comes from the highest
-`energy_in` hatch installed on the machine.
-
-| Tier | Name | Voltage | Notch count | LED color | Trim weight |
-|------|------|---------|-------------|-----------|-------------|
-| 0 | Unpowered | — | 0 | grey | hairline |
-| 1 | LV | 32 EU/t | 1 | green | 1px cyan |
-| 2 | MV | 128 EU/t | 2 | cyan | 2px cyan |
-| 3 | HV | 512 EU/t | 3 | magenta | 2px cyan + glow |
-| 4 | EV | 2048 EU/t | 4 | gold | 3px cyan + glow |
-| 5 | IV | 8192 EU/t | 5 | white | 3px gradient |
-
-Read the tier off `slots[key]` — count `energy_in` hatches and look at their
-`tier` field. Pass `tier` as a prop into `<Machine>`; `MachineBase` consumes it.
 
 ### Don't draw your own base
 
@@ -69,7 +50,7 @@ visual rhythm across the map.
 
 1. **Silhouette first.** A player should be able to identify the machine from a
    thumbnail. Pick one strong silhouette: drum, arm, drill, orb, fan.
-2. **One accent color.** The cyan trim is owned by the plinth. Each machine may
+2. **One accent color.** The family trim is owned by the plinth. Each machine may
    add **one** secondary color to its rig (heat orange for smelter; teal for
    reactor; violet for controller). Do not introduce gradients-on-gradients.
 3. **Three light values per rig.** Use `--slate-1` (lit), `--slate-2`
@@ -88,9 +69,8 @@ visual rhythm across the map.
 ## 4. Network machines (Mesh family)
 
 Network parts (controller, capacity expander, etc) replace the cyan trim with
-**violet**. They share a single `MachineBase variant="mesh"` — the plinth still
-shows the tier collar, but the LED and trim shift hue. This makes the network
-visually legible across the map at a glance.
+**violet**. They share a single `MachineBase variant="mesh"` so the LED and trim
+shift hue while the plinth silhouette stays consistent.
 
 ---
 
@@ -99,11 +79,11 @@ visually legible across the map at a glance.
 Every machine renderer is a function in `art.jsx`:
 
 ```jsx
-function MachineDrill({ width = 130, height = 110, tier = 1 }) {
+function MachineDrill({ width = 130, height = 110 }) {
   return (
     <svg width={width} height={height} viewBox="0 0 130 110"
          style={{ display: 'block', overflow: 'visible' }}>
-      <MachineBase width={130} height={70} tier={tier} />
+      <MachineBase width={130} height={70} />
       <g transform="translate(65 30)">
         {/* rig goes here */}
       </g>
@@ -119,7 +99,6 @@ Then register it in `MACHINE_RENDERERS` and add a data entry to `MACHINES` in
 drill: {
   id: 'drill',
   name: 'Rotary Drill',
-  tier: 'Mk I',          // display label (overridden live by tier prop)
   power: 48,             // EU/t consumed (negative = generator)
   family: 'extraction',  // extraction | processing | fluid | network | logistics | power
   cyan: true,            // false for network → violet
@@ -137,10 +116,10 @@ Use the family field to drive map sorting + left-rail grouping.
 |--------|------|----------|
 | **extraction** | cyan | Drill, Excavator, Pump |
 | **processing** | cyan | Macerator, Bender, Rolling, Ore washer, Smelter, Centrifuge, Reactor, Assembler |
-| **fluid** | cyan | Pump, Ore washer (overlap allowed) |
+| **fluid** | cyan | Pump, Storage Tank, Ore washer (overlap allowed) |
 | **network** | violet | Mesh Controller, Capacity Expander |
-| **logistics** | warm | Quantum Crate, conveyors |
-| **power** | red-orange | Turbine |
+| **logistics** | warm | Storage Container, conveyors |
+| **power** | red-orange | Turbine, Battery Buffer |
 
 ---
 
@@ -148,7 +127,7 @@ Use the family field to drive map sorting + left-rail grouping.
 
 - [ ] Rig has a clear silhouette at 64 px thumbnail
 - [ ] Plinth comes from `MachineBase` (no custom plinth)
-- [ ] Tier collar visible — render at every supported tier 0–5 and verify
+- [ ] No visible MK/tier text; use family trim and silhouette for identity
 - [ ] One accent color beyond slate + cyan
 - [ ] Anchored at `translate(65, 30)`
 - [ ] Drawn back-to-front
