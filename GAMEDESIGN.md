@@ -71,9 +71,14 @@ The active engine direction is Phaser 3. The game is fundamentally 2D/isometric 
 
 - Each machine occupies one hex tile.
 - Every machine has 6 edges: N, NE, SE, S, SW, NW.
-- Every edge currently has 3 hatch slots, for 18 slots total.
-- Hatch types include item input, item output, fluid input, fluid output, mesh link, mesh pattern, energy input, energy output, parallel, upgrade, and empty.
-- The effective machine tier is derived from installed `energy_in` hatches.
+- Buildings do not have player-installed hatches by default.
+- Player-installable hatches are crafted items and are tier-dependent.
+- Some special buildings have predefined built-in hatches that cannot be changed by the player.
+- Built-in hatches are part of the building definition, not inventory items.
+- The first and easiest hatch tier is bronze.
+- Bronze item hatches can buffer only 8 items, and all buffered items must be a single item type.
+- Hatch types include item input, item output, fluid input, fluid output, mesh link, mesh pattern, energy input, energy output, parallel, and upgrade.
+- Machine tier, recipe access, power limits, and throughput should come from the machine tier plus installed hatch tiers, not from default free hatches.
 - The shared machine base has tier notches and an LED color based on tier.
 - Higher tier should eventually affect power limits, speed, recipe access, and overclock behavior.
 
@@ -96,6 +101,7 @@ The active engine direction is Phaser 3. The game is fundamentally 2D/isometric 
 - Machines consume power and simple inventory inputs to produce outputs.
 - Parallel hatches increase cycles per tick in the current simplified model.
 - Storage and network machines currently affect HUD stats more than actual routing.
+- Current prototype hatches are placeholders and should be replaced by the craft/install hatch model.
 
 ## Resource And Recipe Direction
 
@@ -159,6 +165,9 @@ These are initial working recipes for the first objective. They can be rebalance
 
 - Mesh is the AE2-inspired logistics layer.
 - Mesh controller is the brain of the network.
+- Mesh controllers have built-in Q-Net link hatches on every side so cables can connect from any adjacent hex edge.
+- Mesh controller Q-Net link hatches are fixed and cannot be removed or replaced by the player.
+- Mesh controllers do not require power to function.
 - Storage controller indexes and routes storage requests.
 - Capacity expander adds channels or storage capacity.
 - Mesh link hatches connect machines to the network.
@@ -205,12 +214,12 @@ These are initial working recipes for the first objective. They can be rebalance
 - Left rail shows build options and inventory.
 - Right rail shows selection details, hatches, recipe data, and adjacency notes.
 - Bottom statusbar shows selected tile, running state, tick, and short contextual help.
-- Future modal/config UI should edit 18 hatch slots spatially and clearly show edge direction.
+- Future modal/config UI should edit installed edge hatches spatially and clearly show edge direction.
 
 ## Current Technical State
 
 - Active app is Vite + TypeScript + Phaser 3.
-- `src/game/data.ts` contains terrain, deposits, machines, hatches, map, placements, and slot defaults.
+- `src/game/data.ts` contains terrain, deposits, machines, prototype hatches, map, placements, and current placeholder slot defaults.
 - `src/game/scenes/GameScene.ts` owns camera controls, selection, placement, and Phaser scene lifecycle.
 - `src/game/rendering/worldRenderer.ts` draws the current 2D/isometric world.
 - `src/game/systems/factory.ts` runs the simplified factory simulation.
@@ -221,7 +230,6 @@ These are initial working recipes for the first objective. They can be rebalance
 
 - Should the game have a player character, or is it purely god-view factory planning?
 - Should terrain constrain placement, or can every non-water tile support any machine?
-- Should hatches be installed per machine manually, crafted as items, or abstracted as configuration unlocks?
 - Should recipes be deterministic fixed chains, configurable per machine, or selected through patterns?
 - Should heat be a real system, a power efficiency modifier, or only a UI/resource theme?
 - What is the desired complexity ceiling compared to GregTech and AE2?
