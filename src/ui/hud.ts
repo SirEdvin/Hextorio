@@ -1,4 +1,12 @@
-import { DEPOSITS, EDGES, HATCH_TYPES, MACHINES, TERRAINS, type DepositPlacement, type MachineDef, type MachineId, type MachinePlacement, type MapTile, type SlotGrid } from '../game/data';
+import { BUILDABLE_MACHINE_IDS, BUILD_ITEM_BY_MACHINE_ID, DEPOSITS, EDGES, HATCH_TYPES, MACHINES, TERRAINS, type DepositPlacement, type MachineDef, type MachineId, type MachinePlacement, type ManualRecipeDef, type MapTile, type SlotGrid } from '../game/data';
+
+interface ManualCraftJobView {
+  id: number;
+  recipeId: string;
+  name: string;
+  remainingSeconds: number;
+  totalSeconds: number;
+}
 
 export interface HudState {
   selectedKey: string | null;
@@ -17,27 +25,48 @@ export interface HudState {
   runningLastTick: number;
   placementsCount: number;
   message: string;
+  manualRecipes: ManualRecipeDef[];
+  manualCraftQueue: ManualCraftJobView[];
+  activeNetworkName: string;
+  manualGeneratorSeconds: number;
+  objectiveComplete: boolean;
 }
 
 interface HudCallbacks {
   pickMachine(machineId: MachineId): void;
   cancelBuild(): void;
   centerCamera(): void;
+  startCraft(recipeId: string): void;
+  crankManualGenerator(): void;
 }
 
 export class HudController {
+  private activePage: 'world' | 'crafting' = 'world';
+  private lastState?: HudState;
+
   constructor(
     private readonly root: HTMLElement,
     private readonly callbacks: HudCallbacks,
   ) {}
 
   update(state: HudState): void {
+    this.lastState = state;
     this.root.innerHTML = `
       ${this.renderTopbar(state)}
-      ${this.renderBuildPanel(state)}
-      ${this.renderInspector(state)}
+      ${this.activePage === 'world' ? this.renderBuildPanel(state) : this.renderStoragePanel(state)}
+      ${this.activePage === 'world' ? this.renderInspector(state) : this.renderCraftingPage(state)}
       ${this.renderStatusbar(state)}
     `;
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-page]').forEach((button) => {
+      button.addEventListener('click', () => {
+        const page = button.dataset.page;
+        if (page === 'world' || page === 'crafting') {
+          this.activePage = page;
+          if (this.lastState) this.update(this.lastState);
+        }
+      });
+    });
 
     this.root.querySelectorAll<HTMLButtonElement>('[data-build]').forEach((button) => {
       button.addEventListener('click', () => this.callbacks.pickMachine(button.dataset.build as MachineId));
@@ -45,6 +74,10 @@ export class HudController {
 
     this.root.querySelector<HTMLButtonElement>('[data-cancel-build]')?.addEventListener('click', () => this.callbacks.cancelBuild());
     this.root.querySelector<HTMLButtonElement>('[data-center-camera]')?.addEventListener('click', () => this.callbacks.centerCamera());
+    this.root.querySelectorAll<HTMLButtonElement>('[data-craft]').forEach((button) => {
+      button.addEventListener('click', () => this.callbacks.startCraft(button.dataset.craft ?? ''));
+    });
+    this.root.querySelector<HTMLButtonElement>('[data-crank-generator]')?.addEventListener('click', () => this.callbacks.crankManualGenerator());
   }
 
   private renderTopbar(state: HudState): string {
@@ -59,17 +92,17 @@ export class HudController {
           <span>alpha 0.2.0</span>
         </div>
         <nav class="tabs" aria-label="Main sections">
-          <span class="tab active">World</span>
-          <span class="tab">Logistics</span>
-          <span class="tab">Research</span>
-          <span class="tab">Mesh</span>
+          <button class="tab ${this.activePage === 'world' ? 'active' : ''}" data-page="world" type="button">World</button>
+          <button class="tab ${this.activePage === 'crafting' ? 'active' : ''}" data-page="crafting" type="button">Manual Crafting</button>
+          <button class="tab" type="button" disabled>Logistics</button>
+          <button class="tab" type="button" disabled>Mesh</button>
         </nav>
         <div class="topbar-spacer"></div>
         <div class="variant-switch"><span class="active">Cozy</span><span>Phaser 3</span></div>
         <div class="resource-strip">
           <span class="resource"><i class="resource-dot power"></i>Power <b>${Math.round(state.powerStored)} / ${state.powerCapacity}</b><em style="--value:${powerPercent}%"></em></span>
           <span class="resource"><i class="resource-dot heat"></i>Heat <b>62%</b></span>
-          <span class="resource"><i class="resource-dot mesh"></i>Mesh <b>${state.meshChannelsUsed}/${state.meshChannelsCapacity}</b></span>
+          <span class="resource"><i class="resource-dot mesh"></i>${escapeHtml(state.activeNetworkName)} <b>${state.meshChannelsUsed}/${state.meshChannelsCapacity}</b></span>
         </div>
         <span class="build-readout">Build <b>${escapeHtml(build)}</b></span>
         <button class="hud-button" data-center-camera type="button">Center</button>
@@ -79,14 +112,22 @@ export class HudController {
   }
 
   private renderBuildPanel(state: HudState): string {
-    const machineCards = (Object.keys(MACHINES) as MachineId[]).map((machineId) => {
+    const inventory = new Map(state.inventory);
+    const availableMachineIds = BUILDABLE_MACHINE_IDS.filter((machineId) => {
+      const buildItem = BUILD_ITEM_BY_MACHINE_ID[machineId];
+      return buildItem ? (inventory.get(buildItem) ?? 0) > 0 : false;
+    });
+
+    const machineCards = availableMachineIds.map((machineId) => {
       const machine = MACHINES[machineId];
       const active = state.buildMachineId === machineId ? ' active' : '';
+      const buildItem = BUILD_ITEM_BY_MACHINE_ID[machineId];
+      const count = buildItem ? inventory.get(buildItem) ?? 0 : 0;
       return `
         <button class="machine-card${active}" data-build="${machineId}" type="button">
           <span class="machine-glyph ${machine.family}"></span>
           <strong>${escapeHtml(machine.name)}</strong>
-          <small>${escapeHtml(machine.tierLabel)} | ${machine.power < 0 ? `+${Math.abs(machine.power)}` : machine.power} EU/t</small>
+          <small>${escapeHtml(machine.tierLabel)} | ${buildItem ? `${count} stored` : 'locked'}</small>
         </button>
       `;
     }).join('');
@@ -94,10 +135,34 @@ export class HudController {
     return `
       <aside class="hud-panel build-panel">
         <div class="panel-title"><span>Build</span><em>${state.placementsCount} placed</em></div>
-        <div class="machine-grid">${machineCards}</div>
+        <div class="machine-grid">${machineCards || '<p class="empty-note">No stored buildings. Craft machines on the Manual Crafting page.</p>'}</div>
         <div class="panel-title compact"><span>Inventory</span><em>${state.inventory.length} stacks</em></div>
         <div class="inventory-grid">${this.renderInventory(state)}</div>
       </aside>
+    `;
+  }
+
+  private renderStoragePanel(state: HudState): string {
+    return `
+      <aside class="hud-panel storage-panel">
+        <div class="panel-title"><span>Storage</span><em>${escapeHtml(state.activeNetworkName)}</em></div>
+        <div class="inventory-grid expanded">${this.renderInventory(state, state.inventory.length)}</div>
+      </aside>
+    `;
+  }
+
+  private renderCraftingPage(state: HudState): string {
+    return `
+      <main class="page-panel crafting-page">
+        <div class="page-title">
+          <div>
+            <h2>Manual Crafting</h2>
+            <p>Tier 0 recipes craft slowly by hand and output directly into ${escapeHtml(state.activeNetworkName)}.</p>
+          </div>
+          <span>${state.manualCraftQueue.length} queued</span>
+        </div>
+        ${this.renderManualCrafting(state)}
+      </main>
     `;
   }
 
@@ -116,7 +181,7 @@ export class HudController {
             <span class="deposit-chip ${deposit.kind}"></span>
             <div><strong>${escapeHtml(deposit.kind)}</strong><p>Richness ${state.selectedDeposit.richness}/3 on ${terrain ? escapeHtml(terrain.name) : 'unknown'} terrain.</p></div>
           </div>
-          <p class="muted">Place a drill or excavator here to bring this resource into the factory loop.</p>
+          <p class="muted">${deposit.kind === 'fluid' ? 'Build a pump to extract this fluid.' : 'Click to manually mine one item, or place a miner later.'}</p>
         </aside>
       `;
     }
@@ -148,16 +213,43 @@ export class HudController {
           </div>
         </div>
         <div class="metric-row"><span>Power</span><b>${machine.power < 0 ? `Generates ${Math.abs(machine.power)}` : `Consumes ${machine.power}`} EU/t</b></div>
+        ${machine.id === 'manual_generator' ? `<button class="hud-action" data-crank-generator type="button">Crank generator (${state.manualGeneratorSeconds}s buffered)</button>` : ''}
         <div class="metric-row"><span>Hatches</span><b>${hatchCount} / 18 installed</b></div>
         <div class="slot-list">${this.renderSlots(slots)}</div>
       </aside>
     `;
   }
 
-  private renderInventory(state: HudState): string {
-    return state.inventory.slice(0, 12).map(([item, amount]) => {
+  private renderInventory(state: HudState, limit = 12): string {
+    const entries = state.inventory.slice(0, limit);
+    if (entries.length === 0) return '<p class="empty-note">Storage is empty.</p>';
+
+    return entries.map(([item, amount]) => {
       return `<div class="inventory-item"><span>${escapeHtml(shortItem(item))}</span><b>${amount}</b><em>${escapeHtml(item)}</em></div>`;
     }).join('');
+  }
+
+  private renderManualCrafting(state: HudState): string {
+    const inventory = new Map(state.inventory);
+    const activeJob = state.manualCraftQueue[0];
+    const queue = activeJob
+      ? `<div class="craft-queue"><b>${escapeHtml(activeJob.name)}</b><span>${activeJob.remainingSeconds}s / ${activeJob.totalSeconds}s</span></div>`
+      : '<div class="craft-queue empty">No active craft.</div>';
+
+    const recipes = state.manualRecipes.map((recipe) => {
+      const affordable = canAfford(recipe, inventory);
+      const inputs = Object.entries(recipe.inputs).map(([item, amount]) => `${amount} ${item}`).join(', ');
+      const outputs = Object.entries(recipe.outputs).map(([item, amount]) => `${amount} ${item}`).join(', ');
+      return `
+        <button class="craft-card" ${affordable ? `data-craft="${recipe.id}"` : 'disabled'} type="button">
+          <strong>${escapeHtml(recipe.name)}</strong>
+          <small>${escapeHtml(outputs)}</small>
+          <em>${escapeHtml(inputs)} · ${recipe.seconds}s</em>
+        </button>
+      `;
+    }).join('');
+
+    return `<div class="manual-crafting">${queue}<div class="craft-grid">${recipes}</div></div>`;
   }
 
   private renderSlots(slots: SlotGrid | undefined): string {
@@ -178,6 +270,7 @@ export class HudController {
       <footer class="hud-status">
         <span>tick <b>${state.tick}</b></span>
         <span>running <b>${state.runningLastTick}</b></span>
+        <span>objective <b>${state.objectiveComplete ? 'low circuit complete' : 'craft low-level circuit'}</b></span>
         <span>${escapeHtml(state.message)}</span>
       </footer>
     `;
@@ -201,4 +294,8 @@ function shortItem(item: string): string {
   const words = item.split(' ');
   if (words.length === 1) return item.slice(0, 3).toUpperCase();
   return words.map((word) => word[0]).join('').slice(0, 3).toUpperCase();
+}
+
+function canAfford(recipe: ManualRecipeDef, inventory: Map<string, number>): boolean {
+  return Object.entries(recipe.inputs).every(([item, amount]) => (inventory.get(item) ?? 0) >= amount);
 }

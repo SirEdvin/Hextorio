@@ -132,10 +132,17 @@ button { font: inherit; }
 
 .tab {
   padding: 6px 11px;
+  border: 0;
   border-radius: 7px;
+  background: transparent;
   color: var(--ink-2);
-  cursor: default;
+  cursor: pointer;
   font-size: 12px;
+}
+
+.tab:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
 }
 
 .tab.active {
@@ -232,10 +239,16 @@ button { font: inherit; }
   overflow: hidden;
 }
 
+.page-panel {
+  pointer-events: auto;
+  min-height: 0;
+  background: rgba(251, 244, 232, 0.96);
+}
+
 .build-panel {
   grid-area: build;
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto auto;
+  display: flex;
+  flex-direction: column;
   padding: 12px 14px 10px;
   border-right: 1px solid var(--rail-line);
 }
@@ -246,6 +259,63 @@ button { font: inherit; }
   padding: 14px;
   border-left: 1px solid var(--rail-line);
   overflow: auto;
+}
+
+.storage-panel {
+  grid-area: build;
+  display: flex;
+  flex-direction: column;
+  padding: 12px 14px 10px;
+  border-right: 1px solid var(--rail-line);
+}
+
+.crafting-page {
+  grid-column: 2 / 4;
+  grid-row: 2;
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px 20px;
+  border-left: 1px solid var(--rail-line);
+  overflow: hidden;
+}
+
+.page-title {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--rail-line);
+}
+
+.page-title h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 28px;
+  line-height: 1;
+  letter-spacing: -0.03em;
+}
+
+.page-title p {
+  max-width: 560px;
+  margin: 7px 0 0;
+  color: var(--ink-2);
+  line-height: 1.45;
+}
+
+.page-title span {
+  padding: 6px 9px;
+  border: 1px solid var(--rail-line);
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--ink-2);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  white-space: nowrap;
 }
 
 .panel-title {
@@ -274,6 +344,7 @@ button { font: inherit; }
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
+  flex: 0 0 296px;
   min-height: 0;
   overflow: auto;
   padding-right: 3px;
@@ -299,6 +370,11 @@ button { font: inherit; }
 .machine-card.active {
   border-color: var(--violet);
   box-shadow: 0 0 0 2px rgba(183, 133, 239, 0.24);
+}
+
+.machine-card:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
 }
 
 .machine-card strong {
@@ -343,11 +419,31 @@ button { font: inherit; }
 .machine-glyph.power { background: var(--heat); }
 .deposit-chip.ore { background: #8b7868; }
 .deposit-chip.crystal { background: #9ce0dd; }
+.deposit-chip.fluid { background: #2c2119; }
 
 .inventory-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 4px;
+  flex: 0 0 auto;
+  max-height: 145px;
+  overflow: auto;
+}
+
+.inventory-grid.expanded {
+  flex: 1 1 auto;
+  max-height: none;
+}
+
+.empty-note {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 10px;
+  border: 1px dashed var(--rail-line);
+  border-radius: 8px;
+  color: var(--ink-3);
+  font-size: 12px;
+  line-height: 1.35;
 }
 
 .inventory-item {
@@ -457,6 +553,120 @@ button { font: inherit; }
   border: 1px dashed rgba(44, 37, 29, 0.18);
 }
 
+.manual-crafting {
+  display: flex;
+  flex: 1 1 0;
+  min-height: 0;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.craft-queue {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--rail-line);
+  border-radius: 7px;
+  background: #f7eee0;
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+
+.craft-queue.empty {
+  color: var(--ink-3);
+  border-style: dashed;
+}
+
+.craft-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 4px;
+  min-height: 0;
+  overflow: auto;
+  padding-right: 3px;
+}
+
+.crafting-page .manual-crafting {
+  gap: 12px;
+}
+
+.crafting-page .craft-queue {
+  flex: 0 0 auto;
+  padding: 10px 12px;
+  font-size: 11px;
+}
+
+.crafting-page .craft-grid {
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 8px;
+  padding-right: 6px;
+}
+
+.crafting-page .craft-card {
+  min-height: 94px;
+  align-content: start;
+  gap: 6px;
+  padding: 11px 12px;
+}
+
+.crafting-page .craft-card strong {
+  font-size: 13px;
+}
+
+.crafting-page .craft-card small,
+.crafting-page .craft-card em {
+  white-space: normal;
+}
+
+.craft-card {
+  display: grid;
+  gap: 2px;
+  padding: 7px 8px;
+  border: 1px solid var(--rail-line);
+  border-radius: 7px;
+  background: var(--paper);
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.craft-card:hover:not(:disabled) {
+  border-color: var(--violet);
+  box-shadow: 0 0 0 2px rgba(183, 133, 239, 0.18);
+}
+
+.craft-card:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.craft-card strong {
+  font-size: 11px;
+}
+
+.craft-card small,
+.craft-card em {
+  overflow: hidden;
+  color: var(--ink-3);
+  font-size: 9px;
+  font-style: normal;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hud-action {
+  width: 100%;
+  margin-top: 10px;
+  padding: 7px 10px;
+  border: 1px solid #d28b46;
+  border-radius: 7px;
+  background: #ffe0b8;
+  color: #623619;
+  font-weight: 700;
+  cursor: pointer;
+}
+
 .hud-status {
   grid-area: status;
   display: flex;
@@ -486,10 +696,13 @@ button { font: inherit; }
   }
 
   .hud-top { flex-wrap: wrap; min-height: 88px; padding: 8px; }
-  .tabs, .variant-switch, .resource-strip { display: none; }
-  .build-panel { max-height: 210px; border-right: 0; border-top: 1px solid var(--rail-line); }
+  .tabs { order: 4; width: 100%; margin-left: 0; overflow-x: auto; }
+  .variant-switch, .resource-strip { display: none; }
+  .build-panel, .storage-panel { max-height: 210px; border-right: 0; border-top: 1px solid var(--rail-line); }
   .machine-grid { grid-auto-flow: column; grid-auto-columns: 138px; grid-template-columns: none; overflow-x: auto; overflow-y: hidden; }
   .machine-card { min-height: 74px; }
   .inventory-grid, .panel-title.compact { display: none; }
   .inspector-panel { max-height: 220px; border-left: 0; border-top: 1px solid var(--rail-line); }
+  .crafting-page { grid-column: 1; grid-row: 2; padding: 12px; border-left: 0; }
+  .crafting-page .craft-grid { grid-template-columns: 1fr; }
 }

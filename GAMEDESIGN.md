@@ -14,8 +14,47 @@ The active engine direction is Phaser 3. The game is fundamentally 2D/isometric 
 - Machines are configurable through hatches placed on their six edges.
 - GregTech-like depth comes from tiers, voltage, recipes, byproducts, and throughput.
 - AE2-like depth comes from a mesh network for storage, indexing, channels, patterns, and later autocrafting.
+- Physical item and fluid pipes remain important because early mesh networks are intentionally limited.
 - The world should remain readable at a glance. Machine silhouette and tile color matter more than visual density.
 - UI should be information-rich but compact, using topbar, left build rail, right inspector, and bottom statusbar.
+
+## First Objective
+
+- The first game objective is to automate low-level circuits.
+- The objective is complete when the player manually picks up the required circuit/intermediate result from the bending machine UI.
+- The first objective should teach manual gathering, manual crafting, basic machine crafting, power generation, water/fluid handling, item pipes, fluid pipes, and simple machine-to-machine flow.
+- The first objective should not require full mesh autocrafting.
+- The first low-level circuit recipe uses 3 bronze plates, polished quartz, and rubber.
+- Bronze is a tin-copper alloy.
+- Rubber is made from oil collected from an oil deposit.
+- The basic miner recipe uses 5 iron plates, 3 copper rods, and quartz.
+- Rubber production chain: pump extracts oil, basic distilling machine extracts raw rubber from oil, centrifuge processes raw rubber into rubber, and solidifier turns rubber into rubber sheets.
+
+## Early Game Loop
+
+- The player starts with a single storage network controller.
+- The starting storage network controller can be placed anywhere by the player.
+- The player can manually mine raw ore and crystal from deposits with the mouse.
+- Manual mining is intentionally slow: one click yields one ore or crystal.
+- Manual mining is the bootstrap phase, not the long-term resource solution.
+- A separate manual crafting page lets the player convert raw ore into ingots, ingots into plates, and plates into first machines/components.
+- Manual crafting is queue-based and takes time.
+- All basic material recipes are tier 0 recipes and can be crafted manually, just slowly.
+- Tier 0 recipes are the same recipes used by machines; machines only perform them faster and automate them.
+- Recipes above tier 0 require a machine of that tier or higher.
+- Manual crafting outputs directly into the active storage controller/network.
+- The player has no separate personal inventory outside storage controller networks.
+- The player can have multiple storage networks and can switch between/explore them effortlessly.
+- The player can take machines and items from any known storage network for placement/crafting.
+- The build rail only shows placeable buildings that currently exist in storage.
+- The first crafted machines should include miner, pump, smelter, bending machine, and steam turbine.
+- The first miner requires power immediately.
+- The early power challenge is to build pump plus steam turbine support before the miner can run.
+- A manual generator should exist as an early bridge; the player can click it to generate power for a limited amount of time.
+- Each manual generator click produces 1A LV: 32 EU/t for 10 seconds.
+- Remaining plates should be enough to craft initial item pipes and fluid pipes.
+- The player connects the machines with item/fluid pipes and uses the turbine for early power.
+- The player manually retrieves the first objective output from the bending machine UI.
 
 ## Visual Direction
 
@@ -62,10 +101,59 @@ The active engine direction is Phaser 3. The game is fundamentally 2D/isometric 
 
 - Surface deposits exist for ores and crystals.
 - Current deposits include iron, copper, gold, nickel, tin, zinc, aluminum, salt, quartz, diamond, and apatite.
-- Early chains should likely include ore to dust to ingot to plate to circuit.
+- Deposits are infinite.
+- Deposit richness can still affect mining speed, yield, purity, or automation throughput, but deposits should not run out.
+- Materials should follow a GregTech-like part taxonomy.
+- Metals can have part forms such as ingot, plate, rod, long rod, screw, bolt, wire, fine wire, foil, dust, and other later forms as needed.
+- Crystals can have raw, polished, wafer, chunk, and dust forms.
+- Early manual chains include raw ore to ingot to plate.
+- Early automation should lead toward low-level circuit production.
+- First objective required resources are iron, copper, tin, quartz, water, and oil.
+- Sand is not used for the first objective.
+- Early bronze is made from copper and tin. Initial ratio should be 3 copper ingots plus 1 tin ingot to 4 bronze ingots unless later balance requires a different ratio.
+- Early copper rods are made from copper ingots or copper plates through manual crafting before bender automation exists.
+- Early polished quartz is made from raw quartz through manual crafting at first, then later by a polishing/macerating-style process.
+- Basic wire recipes are tier 0, so copper wire can be made manually at the start. Later wire-drawing machines can improve speed or yield, but they should not be required for the first objective.
 - Ore washing should improve yield or purity rather than just be another conversion step.
-- Fluids should matter early, especially water and steam.
+- Fluids should matter early, especially water, steam, and oil.
 - Byproducts should matter, but not before the player understands basic automation.
+
+## Starter Recipes
+
+These are initial working recipes for the first objective. They can be rebalanced, but they define the intended component vocabulary.
+
+- Manual generator: 4 iron plates, 2 copper rods, 1 copper wire, 1 polished quartz.
+- Basic pump: 4 iron plates, 2 copper rods, 1 tin rotor, 1 rubber sheet.
+- Steam turbine: 6 iron plates, 2 copper rods, 1 tin rotor, 2 copper wires.
+- Basic smelter: 8 iron plates, 1 copper wire, 1 polished quartz.
+- Bending machine: 6 iron plates, 2 copper rods, 2 iron screws, 1 polished quartz.
+- Basic distilling machine: 6 iron plates, 2 copper pipes, 1 polished quartz, 1 rubber sheet.
+- Basic centrifuge: 6 iron plates, 2 copper rods, 1 tin rotor, 1 polished quartz.
+- Basic solidifier: 5 iron plates, 2 tin plates, 1 copper pipe, 1 polished quartz.
+- Basic miner: 5 iron plates, 3 copper rods, 1 quartz.
+- Item pipe kit: 2 tin plates, 1 tin rod. Adds starter item-pipe capacity to logistics tiles.
+- Fluid pipe kit: 2 copper plates, 1 rubber sheet. Adds starter fluid-pipe capacity to logistics tiles.
+- Low-level circuit: 3 bronze plates, 1 polished quartz, 1 rubber sheet.
+- Tin rotor: 2 tin plates, 1 tin rod, 1 tin screw.
+- Copper pipe: 2 copper plates.
+- Copper wire: 1 copper rod or 1 copper plate, depending on final crafting balance.
+- Iron screw: 1 iron rod to multiple iron screws.
+
+## Oil And Rubber Balance
+
+- Initial balance target: 1000 mB oil distills into 250 mB raw rubber.
+- 250 mB raw rubber centrifuges into 1 rubber.
+- 1 rubber solidifies into 1 rubber sheet.
+- Therefore the first balancing pass is 1000 mB oil per rubber sheet.
+- Rubber chain machines and quantities can be rebalanced later if first-objective pacing is too slow or too fast.
+
+## World Generation Direction
+
+- The game should include tutorial guidance, but the map itself should be procedurally generated.
+- Procedural generation must guarantee the starting area contains water, iron, copper, tin, quartz, and oil.
+- Sand does not need to be guaranteed for the first objective.
+- Starting resources should be close enough to bootstrap manually without excessive walking/camera movement.
+- The generator can still vary exact layout, terrain shape, and deposit richness.
 
 ## Network Direction
 
@@ -75,7 +163,41 @@ The active engine direction is Phaser 3. The game is fundamentally 2D/isometric 
 - Capacity expander adds channels or storage capacity.
 - Mesh link hatches connect machines to the network.
 - Mesh pattern hatches should later allow autocrafting requests into machines.
-- Channel capacity should create planning pressure, but it should not be the first obstacle for new players.
+- Mesh is available from the start, but in a limited form.
+- The player starts with a single controller with a 32 connected machine limit.
+- The player can later craft controller extensions and new controllers to create more networks.
+- Controller extensions and multiple networks belong to the middle stages of the first phase, not the opening minutes.
+- Network limits should force continued use of item and fluid pipes to work around mesh capacity.
+- Channel/machine limits should create planning pressure without preventing the first tutorial objective.
+- Storage networks are named automatically by number.
+- The player can rename storage networks.
+- The player chooses the active storage network through a menu.
+- Switching between discovered storage networks should be effortless.
+
+## Tier And Voltage Direction
+
+- Voltage and tier are for recipe and machine gating.
+- Voltage should not cause explosions or hard destructive failures.
+- Tier gating should communicate clearly why a recipe or machine cannot run.
+- Higher tiers can later unlock recipes, increase throughput, improve efficiency, or support advanced hatches.
+- All machines are tier 1 by default.
+- Tier 1 machines craft tier 0 manual/basic recipes quickly.
+- Upgrading a machine tier overclocks it: each tier upgrade consumes 4x electricity and crafts 4x faster.
+- Overclocking should be predictable and visible in the machine UI.
+
+## Pipe And Hatch Logistics Direction
+
+- Pipes are configured through machine hatches.
+- There are no individual pipe tiles.
+- Logistics tiles can contain a nearly unlimited amount of item pipes, fluid pipes, network connections, and related logistics infrastructure.
+- Pipes create networks from input and output hatches through logistics tiles rather than acting as simple one-tile conveyors.
+- Each item/fluid hatch can configure filters.
+- Each hatch can configure distribution behavior, such as round-robin, closest target, or other routing modes.
+- Each hatch can configure item or fluid range.
+- Round-robin and closest-target routing modes are both available at game start.
+- Different item pipes have different item transfer-per-second rates.
+- Different fluid pipes have different fluid transfer-per-second rates.
+- Fluid logistics follow the same general network/filter/range/rate model as item logistics.
 
 ## UI Direction
 
@@ -97,26 +219,26 @@ The active engine direction is Phaser 3. The game is fundamentally 2D/isometric 
 
 ## Open Questions
 
-- What is the main player goal: launch a product, build a stable mesh, complete research, automate a mega recipe, or survive escalating constraints?
 - Should the game have a player character, or is it purely god-view factory planning?
 - Should terrain constrain placement, or can every non-water tile support any machine?
-- Should deposits be finite, infinite with richness, or infinite but depleting in quality?
-- Should logistics start with physical belts/pipes before mesh, or should mesh appear early?
-- How strict should GregTech-style voltage be: soft efficiency penalty, hard explosion/failure, or recipe gating only?
 - Should hatches be installed per machine manually, crafted as items, or abstracted as configuration unlocks?
-- Should edge direction matter for item/fluid transfer immediately, or after an introductory stage?
 - Should recipes be deterministic fixed chains, configurable per machine, or selected through patterns?
 - Should heat be a real system, a power efficiency modifier, or only a UI/resource theme?
-- Should the map be handcrafted, procedural, or a mix with handcrafted tutorial worlds?
-- What should be the first 10 minutes of gameplay?
 - What is the desired complexity ceiling compared to GregTech and AE2?
 - Should there be enemies, pollution, maintenance, or other external pressure?
 - What save/load format should be used once placement and inventory persistence matter?
+- What are the major phase 1 milestones after the first low-level circuit objective?
+- How much friction should logistics tile configuration have before it becomes too tedious?
 
 ## Next Design Work
 
-- Define the first playable objective.
 - Define the first resource chain and machine unlock order.
-- Decide whether physical logistics or mesh logistics comes first.
-- Decide how strict voltage and tier rules should be.
+- Define manual mining and manual crafting UX.
+- Define starter storage controller behavior and 32-machine limit rules.
+- Define item pipe and fluid pipe transfer rules.
+- Define procedural starting-area guarantees.
 - Turn the hatch model into concrete transfer rules.
+- Define the first machine and pipe recipes around the confirmed circuit/miner recipes.
+- Balance starter recipe quantities and craft times.
+- Define the active storage-network menu UX.
+- Prototype logistics tiles as containers for item pipes, fluid pipes, and mesh links.

@@ -1,7 +1,10 @@
 import Phaser from 'phaser';
 import {
+  BUILD_ITEM_BY_MACHINE_ID,
   DEPOSIT_PLACEMENTS,
+  DEPOSITS,
   INITIAL_PLACEMENTS,
+  MANUAL_RECIPES,
   MACHINES,
   MAP_TILES,
   resolveTier,
@@ -50,6 +53,8 @@ export class GameScene extends Phaser.Scene {
       pickMachine: (machineId) => this.startBuild(machineId),
       cancelBuild: () => this.cancelBuild(),
       centerCamera: () => this.centerCamera(),
+      startCraft: (recipeId) => this.startManualCraft(recipeId),
+      crankManualGenerator: () => this.crankManualGenerator(),
     });
 
     this.input.mouse?.disableContextMenu();
@@ -96,7 +101,7 @@ export class GameScene extends Phaser.Scene {
       const key = hexKey(tile);
       const deposit = depositByKey.get(key);
       if (!deposit || placementByKey.has(key)) return;
-      drawDeposit(deposits, tile.x, tile.y + 2, deposit);
+      drawDeposit(deposits, tile.x, tile.y - 10, deposit);
     });
     this.worldLayer.add(deposits);
 
@@ -107,14 +112,14 @@ export class GameScene extends Phaser.Scene {
       if (!placement) return;
 
       const slots = this.slotsByKey.get(key);
-      drawMachine(machines, tile.x, tile.y - 50, MACHINES[placement.machineId], resolveTier(slots), slots, key === this.selectedKey);
+      drawMachine(machines, tile.x, tile.y - 33, MACHINES[placement.machineId], resolveTier(slots), slots, key === this.selectedKey);
     });
     this.worldLayer.add(machines);
 
     sortedTiles.forEach((tile) => {
       const key = hexKey(tile);
       if (!placementByKey.has(key)) return;
-      const zone = this.add.zone(tile.x, tile.y - 48, 104, 112).setInteractive({ cursor: 'pointer' });
+      const zone = this.add.zone(tile.x, tile.y - 26, 104, 112).setInteractive({ cursor: 'pointer' });
       zone.on('pointerup', (pointer: Phaser.Input.Pointer) => this.handleTilePointerUp(key, pointer));
       this.worldLayer?.add(zone);
     });
@@ -126,6 +131,7 @@ export class GameScene extends Phaser.Scene {
     if (this.wasDragged(pointer)) return;
 
     const existingPlacement = this.placements.find((placement) => hexKey(placement) === key);
+    const deposit = DEPOSIT_PLACEMENTS.find((candidate) => hexKey(candidate) === key);
 
     if (this.buildMachineId) {
       if (existingPlacement) {
@@ -139,6 +145,13 @@ export class GameScene extends Phaser.Scene {
       const tile = MAP_TILES.find((candidate) => hexKey(candidate) === key);
       if (!tile) return;
 
+      const buildItem = BUILD_ITEM_BY_MACHINE_ID[this.buildMachineId];
+      if (buildItem && !this.simulation.consumeInventoryItem(buildItem)) {
+        this.lastMessage = `Craft ${buildItem} before placing it.`;
+        this.publishHudState();
+        return;
+      }
+
       this.placements.push({ q: tile.q, r: tile.r, machineId: this.buildMachineId });
       this.slotsByKey.set(key, slotsForMachine(this.buildMachineId));
       this.selectedKey = key;
@@ -150,12 +163,34 @@ export class GameScene extends Phaser.Scene {
     }
 
     this.selectedKey = key;
+    if (!existingPlacement && deposit) {
+      const depositDef = DEPOSITS[deposit.depositId];
+      if (depositDef.kind === 'fluid') {
+        this.lastMessage = `${depositDef.name} requires a pump.`;
+      } else if (!this.hasStorageController()) {
+        this.lastMessage = 'Place your Mesh Controller before manual mining.';
+      } else {
+        this.simulation.mineItem(depositDef.item, 1);
+        this.lastMessage = `Mined 1 ${depositDef.item} into Network 1.`;
+      }
+      this.renderWorld();
+      this.publishHudState();
+      return;
+    }
+
     this.lastMessage = existingPlacement ? `Selected ${MACHINES[existingPlacement.machineId].name}.` : `Selected tile ${key}.`;
     this.renderWorld();
     this.publishHudState();
   }
 
   private startBuild(machineId: MachineId): void {
+    const buildItem = BUILD_ITEM_BY_MACHINE_ID[machineId];
+    if (buildItem && this.simulation.getInventoryCount(buildItem) <= 0) {
+      this.lastMessage = `Craft ${buildItem} before placing it.`;
+      this.publishHudState();
+      return;
+    }
+
     this.buildMachineId = machineId;
     this.lastMessage = `Build mode: click an empty tile to place ${MACHINES[machineId].name}.`;
     this.publishHudState();
@@ -164,6 +199,23 @@ export class GameScene extends Phaser.Scene {
   private cancelBuild(): void {
     this.buildMachineId = null;
     this.lastMessage = 'Build mode cancelled.';
+    this.publishHudState();
+  }
+
+  private startManualCraft(recipeId: string): void {
+    this.lastMessage = this.simulation.startManualRecipe(recipeId);
+    this.publishHudState();
+  }
+
+  private crankManualGenerator(): void {
+    const selectedPlacement = this.selectedKey ? this.placements.find((placement) => hexKey(placement) === this.selectedKey) : undefined;
+    if (selectedPlacement?.machineId !== 'manual_generator') {
+      this.lastMessage = 'Select a manual generator first.';
+      this.publishHudState();
+      return;
+    }
+
+    this.lastMessage = this.simulation.crankManualGenerator();
     this.publishHudState();
   }
 
@@ -234,8 +286,13 @@ export class GameScene extends Phaser.Scene {
       buildMachineId: this.buildMachineId,
       placementsCount: this.placements.length,
       message: this.lastMessage,
+      manualRecipes: MANUAL_RECIPES,
       ...snapshot,
     });
+  }
+
+  private hasStorageController(): boolean {
+    return this.placements.some((placement) => placement.machineId === 'controller' || placement.machineId === 'netctrl');
   }
 
   private getPositionedTiles(): PositionedTile[] {

@@ -1,12 +1,18 @@
-import { countHatches, DEPOSITS, DEPOSIT_PLACEMENTS, type MachineId, type MachinePlacement, MACHINES, resolveTier, type SlotGrid } from '../data';
+import { countHatches, type Inventory, MANUAL_RECIPES, type MachineId, type MachinePlacement, MACHINES, resolveTier, type SlotGrid } from '../data';
 import { hexKey } from '../hex';
-
-type Inventory = Record<string, number>;
 
 interface Recipe {
   inputs?: Inventory;
   outputs?: Inventory;
   message: string;
+}
+
+export interface ManualCraftJob {
+  id: number;
+  recipeId: string;
+  name: string;
+  remainingSeconds: number;
+  totalSeconds: number;
 }
 
 export interface FactorySnapshot {
@@ -17,6 +23,10 @@ export interface FactorySnapshot {
   runningLastTick: number;
   meshChannelsUsed: number;
   meshChannelsCapacity: number;
+  manualCraftQueue: ManualCraftJob[];
+  activeNetworkName: string;
+  manualGeneratorSeconds: number;
+  objectiveComplete: boolean;
 }
 
 export interface FactoryStepResult {
@@ -44,20 +54,14 @@ const RECIPES: Partial<Record<MachineId, Recipe>> = {
 
 export class FactorySimulation {
   private tick = 0;
-  private powerStored = 1400;
-  private powerCapacity = 2400;
+  private powerStored = 0;
+  private powerCapacity = 0;
   private runningLastTick = 0;
+  private manualGeneratorSeconds = 0;
+  private nextCraftJobId = 1;
+  private readonly manualCraftQueue: ManualCraftJob[] = [];
   private readonly inventory: Inventory = {
-    'Iron Ore': 8,
-    'Iron Dust': 2,
-    Coal: 16,
-    'Iron Ingot': 6,
-    Plate: 4,
-    'Copper Wire': 8,
-    Water: 12,
-    Sulfur: 5,
-    'Crude Oil': 6,
-    Steam: 8,
+    'Mesh Controller': 1,
   };
 
   step(placements: MachinePlacement[], slotsByKey: Map<string, SlotGrid>): FactoryStepResult {
@@ -68,7 +72,16 @@ export class FactorySimulation {
 
     const events: string[] = [];
 
-    placements.filter((placement) => MACHINES[placement.machineId].power < 0).forEach((placement) => {
+    if (this.manualGeneratorSeconds > 0) {
+      this.manualGeneratorSeconds -= 1;
+      this.powerStored = Math.min(this.powerCapacity, this.powerStored + 32);
+      events.push('Manual generator produced 32 EU/t.');
+    }
+
+    const craftEvent = this.processManualCrafting();
+    if (craftEvent) events.push(craftEvent);
+
+    placements.filter((placement) => placement.machineId === 'turbine').forEach((placement) => {
       if (this.consume({ Steam: 1 }) || this.consume({ Water: 1 })) {
         const generated = Math.abs(MACHINES[placement.machineId].power);
         this.powerStored = Math.min(this.powerCapacity, this.powerStored + generated);
@@ -82,9 +95,40 @@ export class FactorySimulation {
       if (result) events.push(result);
     });
 
-    this.addDepositTrickle();
-
     return { events: events.slice(0, 4), running: this.runningLastTick };
+  }
+
+  mineItem(item: string, amount = 1): void {
+    this.produce({ [item]: amount });
+  }
+
+  getInventoryCount(item: string): number {
+    return this.inventory[item] ?? 0;
+  }
+
+  consumeInventoryItem(item: string, amount = 1): boolean {
+    return this.consume({ [item]: amount });
+  }
+
+  startManualRecipe(recipeId: string): string {
+    const recipe = MANUAL_RECIPES.find((entry) => entry.id === recipeId);
+    if (!recipe) return 'Unknown manual recipe.';
+    if (!this.consume(recipe.inputs)) return `Missing ingredients for ${recipe.name}.`;
+
+    this.manualCraftQueue.push({
+      id: this.nextCraftJobId,
+      recipeId: recipe.id,
+      name: recipe.name,
+      remainingSeconds: recipe.seconds,
+      totalSeconds: recipe.seconds,
+    });
+    this.nextCraftJobId += 1;
+    return `Queued ${recipe.name}.`;
+  }
+
+  crankManualGenerator(): string {
+    this.manualGeneratorSeconds += 10;
+    return 'Manual generator cranked: 32 EU/t for 10 seconds.';
   }
 
   getSnapshot(placements: MachinePlacement[]): FactorySnapshot {
@@ -100,7 +144,26 @@ export class FactorySimulation {
       runningLastTick: this.runningLastTick,
       meshChannelsUsed: Math.min(networkNodes * 5 + 7, networkNodes * 8 + 8),
       meshChannelsCapacity: networkNodes * 8 + 8,
+      manualCraftQueue: this.manualCraftQueue.map((job) => ({ ...job })),
+      activeNetworkName: networkNodes > 0 ? 'Network 1' : 'Controller not placed',
+      manualGeneratorSeconds: this.manualGeneratorSeconds,
+      objectiveComplete: (this.inventory['Low-Level Circuit'] ?? 0) > 0,
     };
+  }
+
+  private processManualCrafting(): string | null {
+    const job = this.manualCraftQueue[0];
+    if (!job) return null;
+
+    job.remainingSeconds -= 1;
+    if (job.remainingSeconds > 0) return null;
+
+    const recipe = MANUAL_RECIPES.find((entry) => entry.id === job.recipeId);
+    this.manualCraftQueue.shift();
+    if (!recipe) return null;
+
+    this.produce(recipe.outputs);
+    return `Completed ${recipe.name}.`;
   }
 
   private runMachine(placement: MachinePlacement, slots: SlotGrid | undefined): string | null {
@@ -133,19 +196,12 @@ export class FactorySimulation {
   }
 
   private computePowerCapacity(placements: MachinePlacement[]): number {
+    const controllers = placements.filter((placement) => placement.machineId === 'controller' || placement.machineId === 'netctrl').length;
+    if (controllers === 0) return 0;
+
     const crates = placements.filter((placement) => placement.machineId === 'storage').length;
     const expanders = placements.filter((placement) => placement.machineId === 'netcap').length;
     return 2400 + crates * 400 + expanders * 800;
-  }
-
-  private addDepositTrickle(): void {
-    if (this.tick % 6 !== 0) return;
-
-    const richestDeposit = [...DEPOSIT_PLACEMENTS].sort((a, b) => b.richness - a.richness)[0];
-    if (!richestDeposit) return;
-
-    const item = DEPOSITS[richestDeposit.depositId].item;
-    this.inventory[item] = (this.inventory[item] ?? 0) + 1;
   }
 
   private has(cost: Inventory | undefined): boolean {

@@ -82,6 +82,11 @@ export function drawDeposit(graphics: Phaser.GameObjects.Graphics, x: number, y:
     return;
   }
 
+  if (deposit.kind === 'fluid') {
+    drawFluidDeposit(graphics, x, y, deposit, placement.richness);
+    return;
+  }
+
   drawOreDeposit(graphics, x, y, deposit, placement.richness);
 }
 
@@ -159,6 +164,16 @@ function drawCrystalDeposit(graphics: Phaser.GameObjects.Graphics, x: number, y:
   }
 }
 
+function drawFluidDeposit(graphics: Phaser.GameObjects.Graphics, x: number, y: number, deposit: DepositDef, richness: number): void {
+  graphics.fillStyle(deposit.color, 0.88);
+  graphics.lineStyle(1, deposit.vein, 0.95);
+  graphics.fillEllipse(x, y + 16, 42 + richness * 5, 18 + richness * 2);
+  graphics.strokeEllipse(x, y + 16, 42 + richness * 5, 18 + richness * 2);
+  graphics.fillStyle(deposit.spec, 0.35);
+  graphics.fillEllipse(x - 8, y + 12, 14, 4);
+  graphics.fillEllipse(x + 12, y + 18, 10, 3);
+}
+
 function drawMachineBase(graphics: Phaser.GameObjects.Graphics, x: number, y: number, family: MachineFamily, tier: number): void {
   const topY = y + 21;
   const hx = 34;
@@ -219,6 +234,18 @@ function drawMachineRig(graphics: Phaser.GameObjects.Graphics, x: number, y: num
   const base = y + 8;
 
   switch (id) {
+    case 'manual_generator':
+      graphics.fillStyle(COLORS.slate2, 1);
+      graphics.fillRoundedRect(x - 18, base + 1, 36, 22, 3);
+      graphics.fillStyle(COLORS.power, 1);
+      graphics.fillCircle(x - 8, base + 10, 5);
+      graphics.lineStyle(3, COLORS.slate1, 1);
+      graphics.strokeCircle(x + 12, base + 8, 9);
+      graphics.lineStyle(2, COLORS.slate3, 1);
+      graphics.lineBetween(x + 12, base + 8, x + 23, base - 4);
+      graphics.fillStyle(COLORS.slate1, 1);
+      graphics.fillCircle(x + 24, base - 5, 3);
+      break;
     case 'smelter':
       graphics.fillStyle(COLORS.slate2, 1);
       graphics.fillRoundedRect(x - 25, base - 17, 5, 33, 1);
@@ -257,6 +284,29 @@ function drawMachineRig(graphics: Phaser.GameObjects.Graphics, x: number, y: num
       }
       graphics.fillStyle(0xf4e5b8, 1);
       graphics.fillCircle(x, base - 14, 5);
+      break;
+    case 'distiller':
+      graphics.fillStyle(COLORS.slate2, 1);
+      graphics.fillRoundedRect(x - 7, base - 14, 14, 38, 3);
+      graphics.fillStyle(COLORS.slate1, 1);
+      graphics.fillEllipse(x, base - 14, 18, 6);
+      graphics.fillEllipse(x, base + 24, 18, 6);
+      graphics.fillStyle(COLORS.heat, 0.8);
+      graphics.fillRect(x - 5, base + 11, 10, 5);
+      graphics.fillStyle(COLORS.slate3, 1);
+      graphics.fillRoundedRect(x + 7, base - 4, 22, 5, 2);
+      graphics.fillStyle(0x6f5a31, 1);
+      graphics.fillEllipse(x + 31, base + 4, 4, 6);
+      break;
+    case 'solidifier':
+      graphics.fillStyle(COLORS.slate2, 1);
+      graphics.fillRoundedRect(x - 28, base + 6, 56, 17, 3);
+      graphics.fillStyle(0x2c2119, 0.9);
+      graphics.fillRoundedRect(x - 18, base + 1, 36, 7, 2);
+      graphics.fillStyle(0x303741, 1);
+      graphics.fillRoundedRect(x - 11, base - 10, 22, 10, 2);
+      graphics.fillStyle(0x232322, 0.9);
+      graphics.fillRect(x - 15, base + 13, 30, 4);
       break;
     case 'reactor':
       graphics.fillStyle(COLORS.slate1, 1);
