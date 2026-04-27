@@ -83,6 +83,11 @@ interface LinkPoint {
   y: number;
 }
 
+interface LinkAnchor extends LinkPoint {
+  outX: number;
+  outY: number;
+}
+
 interface RecentPipeFlow extends PipeFlowSnapshot {
   id: number;
   startedAt: number;
@@ -279,10 +284,11 @@ export class GameScene extends Phaser.Scene {
       const from = this.linkEndpointPosition(link.output);
       const to = this.linkEndpointPosition(link.input);
       if (!from || !to) return;
+      const route = this.connectorRoute(from, to, 0, 'energy');
       graphics.lineStyle(7, 0x4a3426, 0.5);
-      graphics.lineBetween(from.x, from.y, to.x, to.y);
+      this.strokeLinkRoute(graphics, route);
       graphics.lineStyle(3, 0xf0a147, 0.9);
-      graphics.lineBetween(from.x, from.y - 2, to.x, to.y - 2);
+      this.strokeLinkRoute(graphics, route.map((point) => ({ x: point.x, y: point.y - 2 })));
     });
   }
 
@@ -293,11 +299,11 @@ export class GameScene extends Phaser.Scene {
       const pipe = MATERIAL_BY_NAME[link.pipeItem]?.pipe;
       if (!from || !to || !pipe) return;
       const color = pipe.medium === 'fluid' ? 0x4a9bc2 : 0x72c97a;
-      const control = this.pipeLinkControlPoint(from, to, index, pipe.medium);
+      const route = this.connectorRoute(from, to, index, pipe.medium);
       graphics.lineStyle(6, 0x30271e, 0.42);
-      this.strokeLinkRoute(graphics, from, control, to);
+      this.strokeLinkRoute(graphics, route);
       graphics.lineStyle(2, color, 0.9);
-      this.strokeLinkRoute(graphics, from, control, to);
+      this.strokeLinkRoute(graphics, route);
     });
 
     this.drawActivePipeFlowPulses(graphics);
@@ -341,8 +347,8 @@ export class GameScene extends Phaser.Scene {
     const pipe = MATERIAL_BY_NAME[flow.pipeItem]?.pipe;
     const pipeIndex = Math.max(0, this.pipeLinks.indexOf(link));
     const color = flow.medium === 'fluid' ? 0x4a9bc2 : 0x72c97a;
-    const control = this.pipeLinkControlPoint(from, to, pipeIndex, pipe?.medium ?? flow.medium);
-    const { x, y } = pointOnLinkRoute(from, control, to, progress);
+    const route = this.connectorRoute(from, to, pipeIndex, pipe?.medium ?? flow.medium);
+    const { x, y } = pointOnLinkRoute(route, progress);
 
     graphics.fillStyle(color, 0.95);
     if (flow.medium === 'fluid') {
@@ -418,42 +424,67 @@ export class GameScene extends Phaser.Scene {
     };
   }
 
-  private linkEndpointPosition(endpoint: EnergyLink['output']): { x: number; y: number } | null {
+  private linkEndpointPosition(endpoint: EnergyLink['output']): LinkAnchor | null {
     const tile = MAP_TILE_BY_KEY.get(endpoint.key);
+    const slots = this.slotsByKey.get(endpoint.key);
     if (!tile) return null;
     const positioned = this.positionTile(tile);
-    return this.tileEdgeLinkPosition(positioned, endpoint.edgeId);
+    return this.machineEdgeLinkPosition(positioned, endpoint.edgeId, endpoint.slotIndex, slots?.[endpoint.edgeId]?.length ?? 1);
   }
 
-  private tileEdgeLinkPosition(tile: PositionedTile, edgeId: EdgeId): LinkPoint {
+  private machineEdgeLinkPosition(tile: PositionedTile, edgeId: EdgeId, slotIndex: number, slotCount: number): LinkAnchor {
     const edge = EDGES.find((candidate) => candidate.id === edgeId) ?? EDGES[0];
-    const radius = WORLD_HEX_SIZE * Math.cos(Math.PI / 6);
+    const machineY = tile.y - 33;
+    const topY = machineY + 21;
+    const halfWidth = 34;
+    const halfHeight = 13;
+    const frontFaceDrop = 18 * 0.35;
+    const edgeCenters: Record<EdgeId, LinkPoint> = {
+      N: { x: tile.x, y: topY - halfHeight },
+      NE: { x: tile.x + halfWidth * 0.75, y: topY - halfHeight * 0.5 },
+      SE: { x: tile.x + halfWidth * 0.75, y: topY + halfHeight * 0.5 + frontFaceDrop },
+      S: { x: tile.x, y: topY + halfHeight + frontFaceDrop },
+      SW: { x: tile.x - halfWidth * 0.75, y: topY + halfHeight * 0.5 + frontFaceDrop },
+      NW: { x: tile.x - halfWidth * 0.75, y: topY - halfHeight * 0.5 },
+    };
     const angle = (Math.PI / 180) * edge.angle;
+    const normal = normalizePoint({ x: Math.sin(angle), y: -Math.cos(angle) * WORLD_TILT });
+    const tangent = normalizePoint({ x: normal.y, y: -normal.x });
+    const slotOffset = (slotOffsets(slotCount)[slotIndex] ?? 0) * 9;
+    const center = edgeCenters[edgeId];
     return {
-      x: tile.x + Math.sin(angle) * radius,
-      y: tile.y - Math.cos(angle) * radius * WORLD_TILT,
+      x: center.x + tangent.x * slotOffset,
+      y: center.y + tangent.y * slotOffset,
+      outX: normal.x,
+      outY: normal.y,
     };
   }
 
-  private pipeLinkControlPoint(from: LinkPoint, to: LinkPoint, index: number, medium: 'item' | 'fluid'): LinkPoint {
-    const dx = to.x - from.x;
-    const dy = to.y - from.y;
+  private connectorRoute(from: LinkAnchor, to: LinkAnchor, index: number, medium: 'energy' | 'item' | 'fluid'): LinkPoint[] {
+    const stubLength = medium === 'energy' ? 18 : 15;
+    const fromStub = { x: from.x + from.outX * stubLength, y: from.y + from.outY * stubLength };
+    const toStub = { x: to.x + to.outX * stubLength, y: to.y + to.outY * stubLength };
+    if (medium === 'energy') return [from, fromStub, toStub, to];
+
+    const dx = toStub.x - fromStub.x;
+    const dy = toStub.y - fromStub.y;
     const length = Math.hypot(dx, dy);
-    if (length < 1) return { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 };
+    if (length < 1) return [from, fromStub, toStub, to];
 
     const direction = medium === 'fluid' ? -1 : 1;
-    const offset = direction * (8 + (index % 3) * 4);
-    return {
-      x: (from.x + to.x) / 2 + (-dy / length) * offset,
-      y: (from.y + to.y) / 2 + (dx / length) * offset,
+    const offset = direction * (6 + (index % 3) * 3);
+    const control = {
+      x: (fromStub.x + toStub.x) / 2 + (-dy / length) * offset,
+      y: (fromStub.y + toStub.y) / 2 + (dx / length) * offset,
     };
+    return [from, fromStub, control, toStub, to];
   }
 
-  private strokeLinkRoute(graphics: Phaser.GameObjects.Graphics, from: LinkPoint, control: LinkPoint, to: LinkPoint): void {
+  private strokeLinkRoute(graphics: Phaser.GameObjects.Graphics, route: LinkPoint[]): void {
+    if (route.length < 2) return;
     graphics.beginPath();
-    graphics.moveTo(from.x, from.y);
-    graphics.lineTo(control.x, control.y);
-    graphics.lineTo(to.x, to.y);
+    graphics.moveTo(route[0].x, route[0].y);
+    route.slice(1).forEach((point) => graphics.lineTo(point.x, point.y));
     graphics.strokePath();
   }
 
@@ -1732,26 +1763,36 @@ function countMachineLinkNetworks(links: EnergyLink[]): number {
   return networks;
 }
 
-function pointOnLinkRoute(from: LinkPoint, control: LinkPoint, to: LinkPoint, progress: number): LinkPoint {
-  const firstLength = Math.hypot(control.x - from.x, control.y - from.y);
-  const secondLength = Math.hypot(to.x - control.x, to.y - control.y);
-  const totalLength = firstLength + secondLength;
-  if (totalLength <= 0) return from;
+function pointOnLinkRoute(route: LinkPoint[], progress: number): LinkPoint {
+  if (route.length === 0) return { x: 0, y: 0 };
+  if (route.length === 1) return route[0];
+  const segmentLengths = route.slice(0, -1).map((point, index) => Math.hypot(route[index + 1].x - point.x, route[index + 1].y - point.y));
+  const totalLength = segmentLengths.reduce((total, length) => total + length, 0);
+  if (totalLength <= 0) return route[0];
 
-  const distance = Phaser.Math.Clamp(progress, 0, 1) * totalLength;
-  if (distance <= firstLength) {
-    const localProgress = firstLength <= 0 ? 0 : distance / firstLength;
+  let distance = Phaser.Math.Clamp(progress, 0, 1) * totalLength;
+  for (let index = 0; index < segmentLengths.length; index += 1) {
+    const length = segmentLengths[index];
+    if (distance > length) {
+      distance -= length;
+      continue;
+    }
+    const start = route[index];
+    const end = route[index + 1];
+    const localProgress = length <= 0 ? 0 : distance / length;
     return {
-      x: Phaser.Math.Linear(from.x, control.x, localProgress),
-      y: Phaser.Math.Linear(from.y, control.y, localProgress),
+      x: Phaser.Math.Linear(start.x, end.x, localProgress),
+      y: Phaser.Math.Linear(start.y, end.y, localProgress),
     };
   }
 
-  const localProgress = secondLength <= 0 ? 0 : (distance - firstLength) / secondLength;
-  return {
-    x: Phaser.Math.Linear(control.x, to.x, localProgress),
-    y: Phaser.Math.Linear(control.y, to.y, localProgress),
-  };
+  return route[route.length - 1];
+}
+
+function normalizePoint(point: LinkPoint): LinkPoint {
+  const length = Math.hypot(point.x, point.y);
+  if (length <= 0) return { x: 0, y: 0 };
+  return { x: point.x / length, y: point.y / length };
 }
 
 function hatchDirectionColor(hatchType: HatchTypeId): number {
