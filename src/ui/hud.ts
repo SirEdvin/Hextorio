@@ -630,11 +630,13 @@ export class HudController {
         <p class="logistics-help">${state.placementsCount} placed machine${state.placementsCount === 1 ? '' : 's'} are simulated every tick, even when outside the current camera render window.</p>
       </section>
     `;
+    const itemPipeNetworkCount = summary.pipeNetworkDetails.filter((network) => network.medium === 'item').length;
+    const fluidPipeNetworkCount = summary.pipeNetworkDetails.filter((network) => network.medium === 'fluid').length;
     const tabContent = this.logisticsTab === 'energy'
       ? `
         <section class="logistics-section network-detail-list energy">
           <div class="panel-title"><span>Energy Grid Detail</span><em>${state.powerGrids.length} grid${state.powerGrids.length === 1 ? '' : 's'}</em></div>
-          ${powerGridRows || '<p class="empty-note">No energy grids yet. Add energy hatches and direct LV cable links.</p>'}
+          <div class="network-section-scroll" data-scroll-key="logistics-energy-detail">${powerGridRows || '<p class="empty-note">No energy grids yet. Add energy hatches and direct LV cable links.</p>'}</div>
         </section>
         ${simulationScope}
       `
@@ -642,21 +644,21 @@ export class HudController {
         ? `
           <section class="logistics-section network-list item">
             <div class="panel-title"><span>Item Pipe Networks</span><em>${summary.itemPipeSegments} links</em></div>
-            ${itemPipeRows || '<p class="empty-note">No item pipe networks placed yet. Use the Items overlay to drag between item hatches.</p>'}
+            <div class="network-section-scroll" data-scroll-key="logistics-item-types">${itemPipeRows || '<p class="empty-note">No item pipe networks placed yet. Use the Items overlay to drag between item hatches.</p>'}</div>
           </section>
           <section class="logistics-section network-detail-list pipes">
-            <div class="panel-title"><span>Item Pipe Detail</span><em>${summary.pipeNetworkDetails.filter((network) => network.medium === 'item').length} network${summary.pipeNetworkDetails.filter((network) => network.medium === 'item').length === 1 ? '' : 's'}</em></div>
-            ${itemPipeDetailRows || '<p class="empty-note">No item pipe network components yet.</p>'}
+            <div class="panel-title"><span>Item Pipe Detail</span><em>${itemPipeNetworkCount} network${itemPipeNetworkCount === 1 ? '' : 's'}</em></div>
+            <div class="network-section-scroll" data-scroll-key="logistics-item-detail">${itemPipeDetailRows || '<p class="empty-note">No item pipe network components yet.</p>'}</div>
           </section>
         `
         : `
           <section class="logistics-section network-list fluid">
             <div class="panel-title"><span>Fluid Pipe Networks</span><em>${summary.fluidPipeSegments} links</em></div>
-            ${fluidPipeRows || '<p class="empty-note">No fluid pipe networks placed yet. Use the Fluids overlay to drag between fluid hatches.</p>'}
+            <div class="network-section-scroll" data-scroll-key="logistics-fluid-types">${fluidPipeRows || '<p class="empty-note">No fluid pipe networks placed yet. Use the Fluids overlay to drag between fluid hatches.</p>'}</div>
           </section>
           <section class="logistics-section network-detail-list pipes">
-            <div class="panel-title"><span>Fluid Pipe Detail</span><em>${summary.pipeNetworkDetails.filter((network) => network.medium === 'fluid').length} network${summary.pipeNetworkDetails.filter((network) => network.medium === 'fluid').length === 1 ? '' : 's'}</em></div>
-            ${fluidPipeDetailRows || '<p class="empty-note">No fluid pipe network components yet.</p>'}
+            <div class="panel-title"><span>Fluid Pipe Detail</span><em>${fluidPipeNetworkCount} network${fluidPipeNetworkCount === 1 ? '' : 's'}</em></div>
+            <div class="network-section-scroll" data-scroll-key="logistics-fluid-detail">${fluidPipeDetailRows || '<p class="empty-note">No fluid pipe network components yet.</p>'}</div>
           </section>
         `;
 
@@ -682,7 +684,7 @@ export class HudController {
             <p class="logistics-help">Select a connector here, switch to the World tab, then drag directly between matching hatch endpoints. Drag the same pair again to remove that direct link. Hotkeys: 1 Build, 2 Energy, 3 Items, 4 Fluids.</p>
           </section>
           <div class="logistics-type-tabs">${tabButtons}</div>
-          <div class="logistics-tab-panel" data-scroll-key="logistics-${this.logisticsTab}">${tabContent}</div>
+          <div class="logistics-tab-panel">${tabContent}</div>
         </section>
       </main>
     `;
