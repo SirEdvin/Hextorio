@@ -24,6 +24,8 @@
   { "id": "sulfur", "name": "Sulfur", "short": "SU", "type": "dust", "tier": 1 },
   { "id": "acid", "name": "Acid", "short": "AC", "type": "fluid", "tier": 1 },
   { "id": "slag", "name": "Slag", "short": "SL", "type": "byproduct", "tier": 0 },
+  { "id": "raw_rubber", "name": "Raw Rubber", "short": "RR", "type": "fluid", "tier": 0 },
+  { "id": "rubber", "name": "Rubber", "short": "RB", "type": "component", "tier": 0 },
   { "id": "rubber_sheet", "name": "Rubber Sheet", "short": "RS", "type": "component", "tier": 0 },
   { "id": "circuit", "name": "Circuit", "short": "CIR", "type": "component", "tier": 1 },
   { "id": "low_level_circuit", "name": "Low-Level Circuit", "short": "LLC", "type": "objective", "tier": 0 },

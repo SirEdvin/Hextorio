@@ -154,6 +154,10 @@ The active engine direction is Phaser 3. The game is fundamentally 2D/isometric 
 - Current prototype hatches are crafted/installed buffers or fixed connection ports; connector links are virtual and direct.
 - Materials are defined in JSON; standard material forms and material-part recipes are generated from material-set metadata.
 - Hand-authored recipe JSON should be reserved for special recipes such as alloys, rotors, buildings, logistics kits, objectives, and bespoke machine behavior.
+- Machine processing recipes are grouped by `recipeType` pools such as smelter, bender, distiller, centrifuge, solidifier, pump, and steam turbine rather than being hardwired only to individual machine ids.
+- Processing machines select recipes from installed hatch contents, cache the last matching recipe per machine, and try that cached recipe first on later ticks because steady single-recipe lines are the common case.
+- Generic processing recipes consume EU from energy input hatches, consume item/fluid ingredients from matching input hatches, and write item/fluid outputs to matching output hatches.
+- The current oil/rubber chain is Oil -> Raw Rubber in the Basic Distiller, Raw Rubber -> Rubber in the Centrifuge, and Rubber -> Rubber Sheet in the Basic Solidifier.
 
 ## Resource And Recipe Direction
 

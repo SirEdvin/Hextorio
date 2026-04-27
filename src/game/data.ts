@@ -10,6 +10,7 @@ export type DepositId = 'iron' | 'coal' | 'gold' | 'copper' | 'nickel' | 'tin' |
 export type EdgeId = 'N' | 'NE' | 'SE' | 'S' | 'SW' | 'NW';
 export type HatchTypeId = 'item_in' | 'item_out' | 'fluid_in' | 'fluid_out' | 'me_link' | 'me_pattern' | 'energy_in' | 'energy_out' | 'parallel' | 'upgrade' | 'empty';
 export type MachineId = 'manual_generator' | 'smelter' | 'macerator' | 'assembler' | 'centrifuge' | 'distiller' | 'solidifier' | 'reactor' | 'bender' | 'rolling' | 'orewasher' | 'drill' | 'excavator' | 'pump' | 'controller' | 'netctrl' | 'netcap' | 'storage' | 'storage_tank' | 'battery_buffer' | 'turbine';
+export type MachineRecipeType = 'manual_generator' | 'steam_turbine' | 'smelter' | 'macerator' | 'assembler' | 'centrifuge' | 'distiller' | 'solidifier' | 'reactor' | 'bender' | 'rolling' | 'orewasher' | 'drill' | 'excavator' | 'pump';
 
 export interface HatchTypeDef {
   id: HatchTypeId;
@@ -59,6 +60,7 @@ export interface MachineDef {
   name: string;
   power: number;
   family: MachineFamily;
+  recipeType?: MachineRecipeType;
   description: string;
 }
 
@@ -127,7 +129,9 @@ export interface ManualRecipeDef {
 
 export interface MachineRecipeDef {
   id: string;
-  machineId: MachineId;
+  name: string;
+  recipeType: MachineRecipeType;
+  seconds?: number;
   inputs?: Inventory;
   outputs?: Inventory;
   message: string;
@@ -329,14 +333,14 @@ function manualRecipeMulti(
 
 function machineRecipe(
   id: string,
-  machineId: MachineId,
+  recipeType: MachineRecipeType,
   input: string,
   inputAmount: number,
   output: string,
   outputAmount: number,
   message: string,
 ): MachineRecipeDef {
-  return { id, machineId, inputs: { [input]: inputAmount }, outputs: { [output]: outputAmount }, message };
+  return { id, name: titleCase(id.replace(/_/g, ' ')), recipeType, seconds: 1, inputs: { [input]: inputAmount }, outputs: { [output]: outputAmount }, message };
 }
 
 function hasForms(set: MaterialSetDef, ...forms: MaterialForm[]): boolean {
@@ -404,27 +408,27 @@ export const HATCH_LIBRARY: HatchLibraryEntry[] = [
 ];
 
 export const MACHINES: Record<MachineId, MachineDef> = {
-  manual_generator: { id: 'manual_generator', name: 'Manual Generator', power: -32, family: 'power', description: 'Click-cranked bridge generator.' },
-  smelter: { id: 'smelter', name: 'Arc Smelter', power: 32, family: 'processing', description: 'Reduces dusts into ingots and slag.' },
-  macerator: { id: 'macerator', name: 'Macerator', power: 32, family: 'processing', description: 'Grinds ore into high-yield dust.' },
-  assembler: { id: 'assembler', name: 'Hex Assembler', power: 96, family: 'processing', description: 'Combines parts from multiple hatches.' },
-  centrifuge: { id: 'centrifuge', name: 'Centrifuge', power: 32, family: 'processing', description: 'Separates fluids and isotope byproducts.' },
-  distiller: { id: 'distiller', name: 'Basic Distiller', power: 32, family: 'fluid', description: 'Distills oil into raw rubber fractions.' },
-  solidifier: { id: 'solidifier', name: 'Basic Solidifier', power: 32, family: 'fluid', description: 'Casts rubber into sheets.' },
-  reactor: { id: 'reactor', name: 'Chem Reactor', power: 72, family: 'processing', description: 'Mixes fluids and items into compounds.' },
-  bender: { id: 'bender', name: 'Hydraulic Bender', power: 32, family: 'processing', description: 'Bends ingots into plates.' },
-  rolling: { id: 'rolling', name: 'Rolling Mill', power: 56, family: 'processing', description: 'Rolls ingots into thin sheets.' },
-  orewasher: { id: 'orewasher', name: 'Ore Washer', power: 24, family: 'fluid', description: 'Rinses crushed ore for cleaner yield.' },
-  drill: { id: 'drill', name: 'Rotary Drill', power: 8, family: 'extraction', description: 'Mines ore from the tile beneath it.' },
-  excavator: { id: 'excavator', name: 'Excavator', power: 96, family: 'extraction', description: 'Strip-mines a broad mineral face.' },
-  pump: { id: 'pump', name: 'Aquifer Pump', power: 8, family: 'fluid', description: 'Pulls water and oil into fluid output hatches.' },
+  manual_generator: { id: 'manual_generator', name: 'Manual Generator', power: -32, family: 'power', recipeType: 'manual_generator', description: 'Click-cranked bridge generator.' },
+  smelter: { id: 'smelter', name: 'Arc Smelter', power: 32, family: 'processing', recipeType: 'smelter', description: 'Reduces dusts into ingots and slag.' },
+  macerator: { id: 'macerator', name: 'Macerator', power: 32, family: 'processing', recipeType: 'macerator', description: 'Grinds ore into high-yield dust.' },
+  assembler: { id: 'assembler', name: 'Hex Assembler', power: 96, family: 'processing', recipeType: 'assembler', description: 'Combines parts from multiple hatches.' },
+  centrifuge: { id: 'centrifuge', name: 'Centrifuge', power: 32, family: 'processing', recipeType: 'centrifuge', description: 'Separates fluids and isotope byproducts.' },
+  distiller: { id: 'distiller', name: 'Basic Distiller', power: 32, family: 'fluid', recipeType: 'distiller', description: 'Distills oil into raw rubber fractions.' },
+  solidifier: { id: 'solidifier', name: 'Basic Solidifier', power: 32, family: 'fluid', recipeType: 'solidifier', description: 'Casts rubber into sheets.' },
+  reactor: { id: 'reactor', name: 'Chem Reactor', power: 72, family: 'processing', recipeType: 'reactor', description: 'Mixes fluids and items into compounds.' },
+  bender: { id: 'bender', name: 'Hydraulic Bender', power: 32, family: 'processing', recipeType: 'bender', description: 'Bends ingots into plates.' },
+  rolling: { id: 'rolling', name: 'Rolling Mill', power: 56, family: 'processing', recipeType: 'rolling', description: 'Rolls ingots into thin sheets.' },
+  orewasher: { id: 'orewasher', name: 'Ore Washer', power: 24, family: 'fluid', recipeType: 'orewasher', description: 'Rinses crushed ore for cleaner yield.' },
+  drill: { id: 'drill', name: 'Rotary Drill', power: 8, family: 'extraction', recipeType: 'drill', description: 'Mines ore from the tile beneath it.' },
+  excavator: { id: 'excavator', name: 'Excavator', power: 96, family: 'extraction', recipeType: 'excavator', description: 'Strip-mines a broad mineral face.' },
+  pump: { id: 'pump', name: 'Aquifer Pump', power: 8, family: 'fluid', recipeType: 'pump', description: 'Pulls water and oil into fluid output hatches.' },
   controller: { id: 'controller', name: 'Mesh Controller', power: 0, family: 'network', description: 'Brain of a Hextorio Mesh network.' },
   netctrl: { id: 'netctrl', name: 'Storage Controller', power: 16, family: 'network', description: 'Indexes and routes mesh storage.' },
   netcap: { id: 'netcap', name: 'Capacity Expander', power: 8, family: 'network', description: 'Adds channels and drive capacity.' },
   storage: { id: 'storage', name: 'Storage Container', power: 0, family: 'logistics', description: 'Stores up to five different item types with two fixed item inputs and two fixed item outputs.' },
   storage_tank: { id: 'storage_tank', name: 'Storage Tank', power: 0, family: 'fluid', description: 'Stores up to five different fluids with two fixed fluid inputs and two fixed fluid outputs.' },
   battery_buffer: { id: 'battery_buffer', name: 'Battery Buffer', power: 0, family: 'power', description: 'Buffers energy with two fixed energy inputs and two fixed energy outputs.' },
-  turbine: { id: 'turbine', name: 'Steam Turbine', power: -32, family: 'power', description: 'Burns water and coal into steady steam power.' },
+  turbine: { id: 'turbine', name: 'Steam Turbine', power: -32, family: 'power', recipeType: 'steam_turbine', description: 'Burns water and coal into steady steam power.' },
 };
 
 export const TERRAINS: Record<TerrainId, TerrainDef> = {
@@ -472,6 +476,9 @@ export const BUILDABLE_MACHINE_IDS: MachineId[] = [
   'storage_tank',
   'smelter',
   'bender',
+  'distiller',
+  'centrifuge',
+  'solidifier',
 ];
 
 export const BUILD_ITEM_BY_MACHINE_ID: Partial<Record<MachineId, string>> = {
@@ -554,6 +561,7 @@ export function compatibleHatchesForMachine(machineId: MachineId): HatchTypeId[]
   if (machineId === 'drill') return ['energy_in', 'item_out'];
   if (machineId === 'pump') return ['energy_in', 'fluid_out'];
   if (MACHINES[machineId].family === 'fluid') return ['fluid_in', 'fluid_out', 'energy_in', 'item_out'];
+  if (machineId === 'centrifuge') return ['energy_in', 'item_in', 'item_out', 'fluid_in', 'fluid_out'];
   if (MACHINES[machineId].family === 'network') return ['me_link', 'me_pattern', 'energy_in'];
   return ['item_in', 'item_out', 'energy_in', 'parallel', 'upgrade'];
 }
