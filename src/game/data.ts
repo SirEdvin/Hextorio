@@ -90,7 +90,7 @@ export const HATCH_TYPES: Record<HatchTypeId, HatchTypeDef> = {
   item_out: { id: 'item_out', name: 'Item Output', short: 'ITM OUT', color: 0xbf8a49, direction: 'out', group: 'Item', description: 'Pushes processed items into the next tile.' },
   fluid_in: { id: 'fluid_in', name: 'Fluid Input', short: 'FLD IN', color: 0x4a9bc2, direction: 'in', group: 'Fluid', description: 'Pulls water, lubricant, or process fluids.' },
   fluid_out: { id: 'fluid_out', name: 'Fluid Output', short: 'FLD OUT', color: 0x5cb2d2, direction: 'out', group: 'Fluid', description: 'Sends fluids out through pipes.' },
-  me_link: { id: 'me_link', name: 'Mesh Link', short: 'ME LNK', color: 0x9d63d9, direction: 'io', group: 'Network', description: 'Bonds this tile to the Hextorio Mesh.' },
+  me_link: { id: 'me_link', name: 'Q-Net Link', short: 'Q-NET', color: 0x9d63d9, direction: 'io', group: 'Network', description: 'Bonds this tile to the Hextorio Mesh.' },
   me_pattern: { id: 'me_pattern', name: 'Mesh Pattern', short: 'ME PAT', color: 0xb785ef, direction: 'in', group: 'Network', description: 'Receives autocrafting pattern requests.' },
   energy_in: { id: 'energy_in', name: 'Energy Input', short: 'EU IN', color: 0xe2c052, direction: 'in', group: 'Energy', description: 'Receives power with tiered throughput.' },
   energy_out: { id: 'energy_out', name: 'Energy Output', short: 'EU OUT', color: 0xf0a147, direction: 'out', group: 'Energy', description: 'Distributes power to adjacent machines.' },
@@ -127,7 +127,7 @@ export const MACHINES: Record<MachineId, MachineDef> = {
   drill: { id: 'drill', name: 'Rotary Drill', tierLabel: 'Mk I', power: 48, family: 'extraction', description: 'Mines ore from the tile beneath it.' },
   excavator: { id: 'excavator', name: 'Excavator', tierLabel: 'Mk II', power: 96, family: 'extraction', description: 'Strip-mines a broad mineral face.' },
   pump: { id: 'pump', name: 'Aquifer Pump', tierLabel: 'Mk I', power: 32, family: 'fluid', description: 'Pulls water and process fluids.' },
-  controller: { id: 'controller', name: 'Mesh Controller', tierLabel: 'Q-Net', power: 24, family: 'network', description: 'Brain of a Hextorio Mesh network.' },
+  controller: { id: 'controller', name: 'Mesh Controller', tierLabel: 'Q-Net', power: 0, family: 'network', description: 'Brain of a Hextorio Mesh network.' },
   netctrl: { id: 'netctrl', name: 'Storage Controller', tierLabel: 'Q-Net', power: 16, family: 'network', description: 'Indexes and routes mesh storage.' },
   netcap: { id: 'netcap', name: 'Capacity Expander', tierLabel: 'Q-256', power: 8, family: 'network', description: 'Adds channels and drive capacity.' },
   storage: { id: 'storage', name: 'Quantum Crate', tierLabel: 'Q-256', power: 4, family: 'logistics', description: 'Stores bulk items in a compact cell.' },
@@ -261,6 +261,15 @@ const NETWORK_SLOTS: SlotGrid = {
   NW: ['me_link', 'empty', 'empty'],
 };
 
+const MESH_CONTROLLER_SLOTS: SlotGrid = {
+  N: ['me_link', 'empty', 'empty'],
+  NE: ['me_link', 'empty', 'empty'],
+  SE: ['me_link', 'empty', 'empty'],
+  S: ['me_link', 'empty', 'empty'],
+  SW: ['me_link', 'empty', 'empty'],
+  NW: ['me_link', 'empty', 'empty'],
+};
+
 export const DEFAULT_SLOTS: Partial<Record<MachineId, SlotGrid>> = {
   manual_generator: {
     N: ['empty', 'empty', 'empty'],
@@ -300,7 +309,7 @@ export const DEFAULT_SLOTS: Partial<Record<MachineId, SlotGrid>> = {
   distiller: GENERIC_FLUID_SLOTS,
   solidifier: GENERIC_FLUID_SLOTS,
   reactor: GENERIC_FLUID_SLOTS,
-  controller: NETWORK_SLOTS,
+  controller: MESH_CONTROLLER_SLOTS,
   netctrl: NETWORK_SLOTS,
   netcap: NETWORK_SLOTS,
   turbine: {

@@ -201,6 +201,7 @@ export class HudController {
 
     const slots = state.slots;
     const hatchCount = slots ? EDGES.reduce((total, edge) => total + slots[edge.id].filter((slot) => slot !== 'empty').length, 0) : 0;
+    const fixedHatches = machine.id === 'controller';
 
     return `
       <aside class="hud-panel inspector-panel">
@@ -212,9 +213,9 @@ export class HudController {
             <p>${escapeHtml(machine.description)}</p>
           </div>
         </div>
-        <div class="metric-row"><span>Power</span><b>${machine.power < 0 ? `Generates ${Math.abs(machine.power)}` : `Consumes ${machine.power}`} EU/t</b></div>
+        <div class="metric-row"><span>Power</span><b>${renderPowerText(machine.power)}</b></div>
         ${machine.id === 'manual_generator' ? `<button class="hud-action" data-crank-generator type="button">Crank generator (${state.manualGeneratorSeconds}s buffered)</button>` : ''}
-        <div class="metric-row"><span>Hatches</span><b>${hatchCount} / 18 installed</b></div>
+        <div class="metric-row"><span>${fixedHatches ? 'Fixed Hatches' : 'Hatches'}</span><b>${fixedHatches ? `${hatchCount} built-in` : `${hatchCount} / 18 installed`}</b></div>
         <div class="slot-list">${this.renderSlots(slots)}</div>
       </aside>
     `;
@@ -294,6 +295,12 @@ function shortItem(item: string): string {
   const words = item.split(' ');
   if (words.length === 1) return item.slice(0, 3).toUpperCase();
   return words.map((word) => word[0]).join('').slice(0, 3).toUpperCase();
+}
+
+function renderPowerText(power: number): string {
+  if (power === 0) return 'No power required';
+  if (power < 0) return `Generates ${Math.abs(power)} EU/t`;
+  return `Consumes ${power} EU/t`;
 }
 
 function canAfford(recipe: ManualRecipeDef, inventory: Map<string, number>): boolean {
