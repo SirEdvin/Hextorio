@@ -59,6 +59,7 @@ interface HudCallbacks {
   installHatch(edgeId: EdgeId, hatchType: HatchTypeId): void;
   installCable(edgeId: EdgeId): void;
   collectMachineBuffer(): void;
+  setHatchFilter(hatchId: string, filter: string): void;
   mineSelectedDeposit(): void;
   returnSelectedBuilding(): void;
   crankManualGenerator(): void;
@@ -89,8 +90,10 @@ export class HudController {
   update(state: HudState): void {
     const activeElement = document.activeElement;
     const restoreRecipeSearch = activeElement instanceof HTMLInputElement && activeElement.matches('[data-recipe-search-input]');
-    const searchSelectionStart = restoreRecipeSearch ? activeElement.selectionStart : null;
-    const searchSelectionEnd = restoreRecipeSearch ? activeElement.selectionEnd : null;
+    const restoreHatchFilter = activeElement instanceof HTMLInputElement && activeElement.matches('[data-hatch-filter]');
+    const hatchFilterId = restoreHatchFilter ? activeElement.dataset.hatchFilter ?? '' : '';
+    const inputSelectionStart = restoreRecipeSearch || restoreHatchFilter ? activeElement.selectionStart : null;
+    const inputSelectionEnd = restoreRecipeSearch || restoreHatchFilter ? activeElement.selectionEnd : null;
 
     this.lastState = state;
     this.root.innerHTML = `
@@ -139,6 +142,9 @@ export class HudController {
       });
     });
     this.root.querySelector<HTMLButtonElement>('[data-collect-machine-buffer]')?.addEventListener('click', () => this.callbacks.collectMachineBuffer());
+    this.root.querySelectorAll<HTMLInputElement>('[data-hatch-filter]').forEach((input) => {
+      input.addEventListener('input', () => this.callbacks.setHatchFilter(input.dataset.hatchFilter ?? '', input.value));
+    });
     this.root.querySelector<HTMLInputElement>('[data-recipe-search-input]')?.addEventListener('input', (event) => {
       this.recipeSearch = (event.currentTarget as HTMLInputElement).value;
       this.applyRecipeSearch();
@@ -158,7 +164,13 @@ export class HudController {
     if (restoreRecipeSearch) {
       const searchInput = this.root.querySelector<HTMLInputElement>('[data-recipe-search-input]');
       searchInput?.focus();
-      if (searchSelectionStart !== null && searchSelectionEnd !== null) searchInput?.setSelectionRange(searchSelectionStart, searchSelectionEnd);
+      if (inputSelectionStart !== null && inputSelectionEnd !== null) searchInput?.setSelectionRange(inputSelectionStart, inputSelectionEnd);
+    }
+
+    if (restoreHatchFilter) {
+      const hatchInput = [...this.root.querySelectorAll<HTMLInputElement>('[data-hatch-filter]')].find((input) => input.dataset.hatchFilter === hatchFilterId);
+      hatchInput?.focus();
+      if (inputSelectionStart !== null && inputSelectionEnd !== null) hatchInput?.setSelectionRange(inputSelectionStart, inputSelectionEnd);
     }
   }
 
@@ -252,7 +264,7 @@ export class HudController {
 
   private renderTopbar(state: HudState): string {
     const powerPercent = Math.round((state.powerStored / Math.max(1, state.powerCapacity)) * 100);
-    const powerText = state.powerCapacity > 0 ? `${Math.round(state.powerStored)} / ${state.powerCapacity} local EU` : 'no local EU buffers';
+    const powerText = state.powerCapacity > 0 ? `${Math.round(state.powerStored)} / ${state.powerCapacity} hatch EU` : 'no EU hatch buffers';
     const storageText = `${state.inventory.length} workshop stacks`;
     const build = state.buildMachineId ? `Placing ${MACHINES[state.buildMachineId].name}` : 'Drag buildings from Build';
 
@@ -328,7 +340,7 @@ export class HudController {
         <div class="page-title">
           <div>
             <h2>Manual Crafting</h2>
-            <p>Tier 0 recipes craft slowly by hand and output into the workshop cache. Placed machines keep their own local buffers.</p>
+            <p>Tier 0 recipes craft slowly by hand and output into the workshop cache. Installed hatches hold machine items, fluids, and EU.</p>
           </div>
           <span>${state.manualCraftQueue.length} queued</span>
         </div>
@@ -380,6 +392,7 @@ export class HudController {
     const fixedHatches = machine.id === 'controller';
     const buildItem = BUILD_ITEM_BY_MACHINE_ID[machine.id];
     const workSeconds = machineState?.workSeconds ?? 0;
+    const hasCollectableOutput = machineState?.hatches.some((hatch) => hatch.typeId === 'item_out' && hatch.stored > 0) ?? false;
 
     return `
       <aside class="hud-panel inspector-panel">
@@ -394,7 +407,7 @@ export class HudController {
         <div class="metric-row"><span>Power</span><b>${renderPowerText(machine.power)}</b></div>
         ${machineState ? this.renderLocalMachineState(machineState) : ''}
         ${machine.id === 'manual_generator' ? `<button class="hud-action" data-crank-generator type="button" ${workSeconds >= 60 ? 'disabled' : ''}>Crank generator (${workSeconds}s / 60s buffered)</button>` : ''}
-        ${machineState?.itemBuffer && machineState.itemBuffer.amount > 0 ? '<button class="hud-action secondary" data-collect-machine-buffer type="button">Collect machine output</button>' : ''}
+        ${hasCollectableOutput ? '<button class="hud-action secondary" data-collect-machine-buffer type="button">Collect item output hatches</button>' : ''}
         ${buildItem ? `<button class="hud-action secondary" data-return-building type="button">Return ${escapeHtml(buildItem)} to workshop</button>` : ''}
         <div class="metric-row"><span>${fixedHatches ? 'Fixed Hatches' : 'Hatches'}</span><b>${fixedHatches ? `${hatchCount} built-in` : `${hatchCount} / 18 installed`}</b></div>
         <div class="slot-list">${this.renderSlots(slots)}</div>
@@ -404,13 +417,19 @@ export class HudController {
   }
 
   private renderLocalMachineState(machineState: MachineStateSnapshot): string {
-    const energyText = machineState.energyCapacity > 0 ? `${Math.round(machineState.energyStored)} / ${machineState.energyCapacity} EU` : 'No local EU buffer';
-    const buffer = machineState.itemBuffer;
-    const itemText = buffer ? `${buffer.item ?? 'Empty'} ${buffer.amount}/${buffer.capacity}` : '';
+    const energyText = machineState.energyCapacity > 0 ? `${Math.round(machineState.energyStored)} / ${machineState.energyCapacity} EU` : 'No EU hatch buffer';
+    const hatchRows = machineState.hatches.map((hatch) => {
+      const label = `${hatch.edgeId}${hatch.slotIndex + 1} ${HATCH_TYPES[hatch.typeId].short}`;
+      const storedText = hatchStorageText(hatch);
+      const filter = isFilterableHatch(hatch.typeId)
+        ? `<label class="hatch-filter"><span>Filter</span><input data-hatch-filter="${escapeHtml(hatch.id)}" value="${escapeHtml(hatch.filter)}" placeholder="Any ${hatch.typeId.startsWith('fluid') ? 'fluid' : 'item'}" /></label>`
+        : '';
+      return `<div class="hatch-buffer-row"><b>${escapeHtml(label)}</b><em>${escapeHtml(storedText)}</em>${filter}</div>`;
+    }).join('');
 
     return `
-      <div class="metric-row"><span>Local EU</span><b>${escapeHtml(energyText)}</b></div>
-      ${buffer ? `<div class="metric-row"><span>Item Buffer</span><b>${escapeHtml(itemText)}</b></div>` : ''}
+      <div class="metric-row"><span>Hatch EU</span><b>${escapeHtml(energyText)}</b></div>
+      ${hatchRows ? `<div class="hatch-buffer-list">${hatchRows}</div>` : '<p class="machine-status">No installed storage hatches.</p>'}
       <p class="machine-status ${machineState.active ? 'active' : ''}">${escapeHtml(machineState.status)}</p>
     `;
   }
@@ -703,6 +722,13 @@ function formatItemType(type: string): string {
   return type.split(/[_-]/g).map((part) => part[0].toUpperCase() + part.slice(1)).join(' ');
 }
 
+function hatchStorageText(hatch: MachineStateSnapshot['hatches'][number]): string {
+  if (hatch.capacity <= 0) return 'No buffer';
+  if (hatch.typeId === 'energy_in' || hatch.typeId === 'energy_out') return `${Math.round(hatch.stored)} / ${hatch.capacity} EU`;
+  const unit = hatch.typeId.startsWith('fluid') ? 'mB' : 'items';
+  return `${hatch.content ?? 'Empty'} ${hatch.stored} / ${hatch.capacity} ${unit}`;
+}
+
 function recipeSearchText(recipe: ManualRecipeDef): string {
   return [
     recipe.name,
@@ -722,6 +748,10 @@ function isEdgeId(value: string | undefined): value is EdgeId {
 
 function isHatchTypeId(value: string | undefined): value is HatchTypeId {
   return value === 'item_in' || value === 'item_out' || value === 'fluid_in' || value === 'fluid_out' || value === 'me_link' || value === 'me_pattern' || value === 'energy_in' || value === 'energy_out' || value === 'parallel' || value === 'upgrade';
+}
+
+function isFilterableHatch(value: HatchTypeId): boolean {
+  return value === 'item_in' || value === 'item_out' || value === 'fluid_in' || value === 'fluid_out';
 }
 
 function materialColor(material: MaterialDef): string {

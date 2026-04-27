@@ -592,6 +592,63 @@ button { font: inherit; }
   color: #7b421e;
 }
 
+.hatch-buffer-list {
+  display: grid;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.hatch-buffer-row {
+  display: grid;
+  grid-template-columns: 72px 1fr;
+  gap: 5px 8px;
+  align-items: center;
+  padding: 7px 8px;
+  border: 1px solid var(--rail-line);
+  border-radius: 8px;
+  background: #f7eee0;
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+
+.hatch-buffer-row b {
+  color: var(--ink);
+}
+
+.hatch-buffer-row em {
+  color: var(--ink-2);
+  font-style: normal;
+}
+
+.hatch-filter {
+  display: grid;
+  grid-column: 1 / -1;
+  gap: 3px;
+}
+
+.hatch-filter span {
+  color: var(--ink-3);
+  font-size: 9px;
+  text-transform: uppercase;
+}
+
+.hatch-filter input {
+  width: 100%;
+  min-height: 26px;
+  padding: 0 7px;
+  border: 1px solid var(--rail-line);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 11px;
+}
+
+.hatch-filter input:focus {
+  border-color: var(--violet);
+  outline: none;
+}
+
 .slot-list {
   display: grid;
   gap: 6px;

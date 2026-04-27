@@ -396,10 +396,10 @@ export const HATCH_TYPES: Record<HatchTypeId, HatchTypeDef> = {
 };
 
 export const HATCH_LIBRARY: HatchLibraryEntry[] = [
-  { typeId: 'item_in', tier: 'Bronze', rate: '8 items' },
-  { typeId: 'item_out', tier: 'Bronze', rate: '8 items' },
-  { typeId: 'fluid_in', tier: 'Bronze', rate: '160 mB/s' },
-  { typeId: 'fluid_out', tier: 'Bronze', rate: '160 mB/s' },
+  { typeId: 'item_in', tier: 'Bronze', rate: '100 items' },
+  { typeId: 'item_out', tier: 'Bronze', rate: '100 items' },
+  { typeId: 'fluid_in', tier: 'Bronze', rate: '8000 mB' },
+  { typeId: 'fluid_out', tier: 'Bronze', rate: '8000 mB' },
   { typeId: 'me_link', tier: 'Mesh', rate: '8 ch' },
   { typeId: 'me_pattern', tier: 'Mesh', rate: '36 patterns' },
   { typeId: 'energy_in', tier: 'LV', rate: '32 EU/t' },

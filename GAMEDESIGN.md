@@ -88,7 +88,12 @@ The active engine direction is Phaser 3. The game is fundamentally 2D/isometric 
 - Some special buildings have predefined built-in hatches that cannot be changed by the player.
 - Built-in hatches are part of the building definition, not inventory items.
 - The first and easiest hatch tier is bronze.
-- Bronze item hatches can buffer only 8 items, and all buffered items must be a single item type.
+- Machines do not own item, fluid, or EU storage directly; installed hatches own all local machine buffers.
+- Bronze item hatches buffer 100 items, and all buffered items must be a single item type.
+- Bronze fluid hatches buffer 8000 mB, and all buffered fluid must be a single fluid type.
+- LV energy input/output hatches buffer 38400 EU and transfer 32 EU/t.
+- Item and fluid hatches can be filtered by the player. Output insertion only succeeds when the output matches the hatch filter, or when the hatch has no filter.
+- Machines fill matching hatches in deterministic edge order: N, NE, SE, S, SW, NW, then by slot index on that edge.
 - Hatch types include item input, item output, fluid input, fluid output, mesh link, mesh pattern, energy input, energy output, parallel, and upgrade.
 - Machine tier, recipe access, power limits, and throughput should come from the machine tier plus installed hatch tiers, not from default free hatches.
 - The shared machine base has tier notches and an LED color based on tier.
@@ -109,18 +114,17 @@ The active engine direction is Phaser 3. The game is fundamentally 2D/isometric 
 - The player drags stored buildings from the build rail and drops them on empty hexes.
 - Deposits are selected first, then manually mined from the inspector.
 - The simulation ticks every second in the current prototype.
-- The current test scope starts with a manual generator, rotary drill/basic miner, one LV energy output hatch, one LV energy input hatch, and one LV energy cable so generator-to-drill power can be tested quickly.
-- Power is stored in placed generator batteries, not in the air; there is no global electricity buffer.
-- Each generator has a built-in battery sized to 30 seconds of its rated output; a 32 EU/t generator stores 38400 EU.
-- Energy hatches expose tiered throughput; LV energy input/output hatches move 32 EU/t.
+- The current test scope starts with a manual generator, rotary drill/basic miner, one bronze item output hatch, one LV energy output hatch, one LV energy input hatch, and one LV energy cable so generator-to-drill power and mined output can be tested quickly.
+- Power is stored in installed energy hatches, not in the air or in machine bodies; there is no global electricity buffer.
+- LV energy input/output hatches store 38400 EU and move 32 EU/t.
 - LV energy cables connect adjacent machines edge-to-edge when the source has an energy output hatch and the target has an energy input hatch on the opposing side.
-- Machine outputs stay inside the producing machine unless a logistics route or manual collection moves them.
-- The rotary drill stores mined output in a single-type local buffer with 100 item capacity.
+- Machine outputs stay inside installed output hatches unless a logistics route or manual collection moves them.
+- The rotary drill requires an energy input hatch and an item output hatch; it drains EU from input hatches and stores mined output in item output hatches.
 - Turbines generate power from steam or water placeholders.
 - Machines consume power and simple inventory inputs to produce outputs.
 - Parallel hatches increase cycles per tick in the current simplified model.
 - Storage and network machines currently affect HUD stats more than actual routing.
-- Current prototype hatches are placeholders and should be replaced by the craft/install hatch model.
+- Current prototype hatches are crafted/installed items with local storage behavior; item/fluid pipe routing beyond adjacent LV energy cable transfer is still future work.
 - Materials are defined in JSON; standard material forms and material-part recipes are generated from material-set metadata.
 - Hand-authored recipe JSON should be reserved for special recipes such as alloys, rotors, buildings, logistics kits, objectives, and bespoke machine behavior.
 
@@ -286,7 +290,7 @@ These are initial working recipes for the first objective. They can be rebalance
 - Define starter storage controller behavior and 32-machine limit rules.
 - Define item pipe and fluid pipe transfer rules.
 - Define procedural starting-area guarantees.
-- Turn the hatch model into concrete transfer rules.
+- Extend concrete hatch transfer rules to item pipes, fluid pipes, and multi-machine routing.
 - Define the first machine and pipe recipes around the confirmed circuit/miner recipes.
 - Balance starter recipe quantities and craft times.
 - Define the active storage-network menu UX.

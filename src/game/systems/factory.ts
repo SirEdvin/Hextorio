@@ -1,4 +1,4 @@
-import { DEPOSIT_BY_KEY, DEPOSITS, EDGE_DIRECTIONS, ENERGY_TICKS_PER_SECOND, generatorBatteryCapacity, type CableGrid, type EdgeId, type HatchTypeId, type Inventory, MANUAL_RECIPES, type MachinePlacement, MACHINES, OPPOSITE_EDGE, type SlotGrid } from '../data';
+import { DEPOSIT_BY_KEY, DEPOSITS, EDGE_DIRECTIONS, EDGES, ENERGY_TICKS_PER_SECOND, generatorBatteryCapacity, type CableGrid, type EdgeId, type HatchTypeId, type Inventory, MANUAL_RECIPES, type MachinePlacement, MACHINES, OPPOSITE_EDGE, type SlotGrid } from '../data';
 import { hexKey } from '../hex';
 
 export interface ManualCraftJob {
@@ -43,13 +43,18 @@ export interface MachineStateSnapshot {
   workSeconds: number;
   active: boolean;
   status: string;
-  itemBuffer?: MachineItemBuffer;
+  hatches: HatchStateSnapshot[];
 }
 
-export interface MachineItemBuffer {
-  item: string | null;
-  amount: number;
+export interface HatchStateSnapshot {
+  id: string;
+  edgeId: EdgeId;
+  slotIndex: number;
+  typeId: HatchTypeId;
+  stored: number;
   capacity: number;
+  content: string | null;
+  filter: string;
 }
 
 export interface FactoryStepResult {
@@ -78,16 +83,20 @@ interface ManualCraftPlan {
 }
 
 interface MachineRuntimeState {
-  energyStored: number;
-  energyCapacity: number;
   workSeconds: number;
   active: boolean;
   status: string;
-  itemBuffer?: MachineItemBuffer;
+  hatches: Record<string, HatchRuntimeState>;
+}
+
+interface HatchRuntimeState extends HatchStateSnapshot {
 }
 
 const MAX_MANUAL_GENERATOR_SECONDS = 60;
-const DRILL_BUFFER_CAPACITY = 100;
+const LV_HATCH_ENERGY_CAPACITY = generatorBatteryCapacity(32);
+const LV_HATCH_ENERGY_TRANSFER_PER_SECOND = 32 * ENERGY_TICKS_PER_SECOND;
+const LV_ITEM_HATCH_CAPACITY = 100;
+const LV_FLUID_HATCH_CAPACITY = 8000;
 
 export class FactorySimulation {
   private tick = 0;
@@ -102,6 +111,7 @@ export class FactorySimulation {
     'Mesh Controller': 1,
     'Manual Generator': 1,
     'Basic Miner': 1,
+    'Bronze Item Output Hatch': 1,
     'LV Energy Output Hatch': 1,
     'LV Energy Input Hatch': 1,
     'LV Energy Cable': 1,
@@ -109,7 +119,7 @@ export class FactorySimulation {
 
   step(placements: MachinePlacement[], slotsByKey: Map<string, SlotGrid>, cablesByKey: Map<string, CableGrid>): FactoryStepResult {
     this.tick += 1;
-    this.syncMachineStates(placements);
+    this.syncMachineStates(placements, slotsByKey);
     this.runningLastTick = 0;
 
     const events: string[] = [];
@@ -119,15 +129,27 @@ export class FactorySimulation {
     });
 
     placements.filter((placement) => placement.machineId === 'manual_generator').forEach((placement) => {
-      const state = this.ensureMachineState(placement);
+      const key = hexKey(placement);
+      const slots = slotsByKey.get(key);
+      const state = this.ensureMachineState(placement, slots);
       if (state.workSeconds <= 0) return;
 
-      state.workSeconds -= 1;
+      if (!hasHatch(slots, 'energy_out')) {
+        state.status = 'Needs an installed energy output hatch.';
+        return;
+      }
+
       const generated = Math.abs(MACHINES.manual_generator.power) * ENERGY_TICKS_PER_SECOND;
-      state.energyStored = Math.min(state.energyCapacity, state.energyStored + generated);
+      const stored = this.fillHatches(key, slots, 'energy_out', generated);
+      if (stored <= 0) {
+        state.status = 'Energy output hatches are full.';
+        return;
+      }
+
+      state.workSeconds -= 1;
       state.active = true;
-      state.status = `Generated ${generated} EU.`;
-      events.push(`Manual generator produced ${generated} EU.`);
+      state.status = `Generated ${stored} EU into output hatches.`;
+      events.push(`Manual generator produced ${stored} EU.`);
     });
 
     this.transferCableEnergy(placements, slotsByKey, cablesByKey, events);
@@ -212,20 +234,37 @@ export class FactorySimulation {
 
   collectMachineBuffer(machineKey: string): string {
     const state = this.machineStates.get(machineKey);
-    const buffer = state?.itemBuffer;
-    if (!buffer || !buffer.item || buffer.amount <= 0) return 'Machine output buffer is empty.';
+    if (!state) return 'Select a placed machine first.';
 
-    const amount = buffer.amount;
-    const item = buffer.item;
-    this.produce({ [item]: amount });
-    buffer.item = null;
-    buffer.amount = 0;
-    state.status = `Collected ${amount} ${item}.`;
-    return `Collected ${amount} ${item}.`;
+    const collected: Inventory = {};
+    Object.values(state.hatches).forEach((hatch) => {
+      if (hatch.typeId !== 'item_out' || !hatch.content || hatch.stored <= 0) return;
+      collected[hatch.content] = (collected[hatch.content] ?? 0) + hatch.stored;
+      hatch.content = null;
+      hatch.stored = 0;
+    });
+
+    const entries = Object.entries(collected);
+    if (entries.length === 0) return 'Machine output hatches are empty.';
+
+    this.produce(collected);
+    const summary = entries.map(([item, amount]) => `${amount} ${item}`).join(', ');
+    state.status = `Collected ${summary}.`;
+    return `Collected ${summary}.`;
   }
 
-  getMachineState(placement: MachinePlacement): MachineStateSnapshot {
-    return this.snapshotMachineState(this.ensureMachineState(placement));
+  setHatchFilter(machineKey: string, hatchId: string, filter: string): string {
+    const state = this.machineStates.get(machineKey);
+    const hatch = state?.hatches[hatchId];
+    if (!hatch) return 'Select an installed hatch first.';
+    if (!isFilterableHatch(hatch.typeId)) return 'Only item and fluid hatches can be filtered.';
+
+    hatch.filter = filter.trim();
+    return hatch.filter ? `Set ${hatch.id} filter to ${hatch.filter}.` : `Cleared ${hatch.id} filter.`;
+  }
+
+  getMachineState(placement: MachinePlacement, slots: SlotGrid | undefined): MachineStateSnapshot {
+    return this.snapshotMachineState(this.ensureMachineState(placement, slots));
   }
 
   cancelManualCraftJob(jobId: number): string {
@@ -242,8 +281,8 @@ export class FactorySimulation {
     return cancelled.length === 1 ? `Cancelled ${job.name}.` : `Cancelled ${job.name} and ${cancelled.length - 1} dependent jobs.`;
   }
 
-  getSnapshot(placements: MachinePlacement[]): FactorySnapshot {
-    this.syncMachineStates(placements);
+  getSnapshot(placements: MachinePlacement[], slotsByKey: Map<string, SlotGrid>): FactorySnapshot {
+    this.syncMachineStates(placements, slotsByKey);
     this.updatePowerTotals();
     const meshChannelsCapacity = this.computeMeshChannelsCapacity(placements);
     const meshChannelsUsed = meshChannelsCapacity === 0 ? 0 : Math.min(this.computeMeshChannelsUsed(placements), meshChannelsCapacity);
@@ -259,7 +298,7 @@ export class FactorySimulation {
         .sort(([a], [b]) => a.localeCompare(b)),
       powerStored: this.powerStored,
       powerCapacity: this.powerCapacity,
-      machineStates: Object.fromEntries(placements.map((placement) => [hexKey(placement), this.snapshotMachineState(this.ensureMachineState(placement))])),
+      machineStates: Object.fromEntries(placements.map((placement) => [hexKey(placement), this.snapshotMachineState(this.ensureMachineState(placement, slotsByKey.get(hexKey(placement))))])),
       runningLastTick: this.runningLastTick,
       meshChannelsUsed,
       meshChannelsCapacity,
@@ -397,12 +436,15 @@ export class FactorySimulation {
 
   private runDrill(placement: MachinePlacement, slots: SlotGrid | undefined): string | null {
     const key = hexKey(placement);
-    const state = this.ensureMachineState(placement);
-    const buffer = state.itemBuffer;
-    if (!buffer) return null;
+    const state = this.ensureMachineState(placement, slots);
 
     if (!hasHatch(slots, 'energy_in')) {
       state.status = 'Needs an installed energy input hatch.';
+      return null;
+    }
+
+    if (!hasHatch(slots, 'item_out')) {
+      state.status = 'Needs an installed item output hatch.';
       return null;
     }
 
@@ -418,25 +460,24 @@ export class FactorySimulation {
       return null;
     }
 
-    if (buffer.item && buffer.item !== depositDef.item) {
-      state.status = `Output buffer already contains ${buffer.item}.`;
-      return null;
-    }
-
-    if (buffer.amount >= buffer.capacity) {
-      state.status = 'Output buffer full.';
+    if (this.getFillableAmount(key, slots, 'item_out', depositDef.item) < 1) {
+      state.status = `Item output hatches are full or filtered away from ${depositDef.item}.`;
       return null;
     }
 
     const powerCost = MACHINES.drill.power * ENERGY_TICKS_PER_SECOND;
-    if (state.energyStored < powerCost) {
-      state.status = 'Waiting for local EU.';
+    if (this.getStoredAmount(key, slots, 'energy_in') < powerCost) {
+      state.status = 'Waiting for EU in input hatches.';
       return null;
     }
 
-    state.energyStored -= powerCost;
-    buffer.item = depositDef.item;
-    buffer.amount = Math.min(buffer.capacity, buffer.amount + 1);
+    this.drainHatches(key, slots, 'energy_in', powerCost);
+    const stored = this.fillHatches(key, slots, 'item_out', 1, depositDef.item);
+    if (stored <= 0) {
+      state.status = `Item output hatches rejected ${depositDef.item}.`;
+      return null;
+    }
+
     state.active = true;
     state.status = `Mined 1 ${depositDef.item}.`;
     this.runningLastTick += 1;
@@ -451,7 +492,7 @@ export class FactorySimulation {
       if (machine.power >= 0) return;
 
       const sourceKey = hexKey(placement);
-      const sourceState = this.ensureMachineState(placement);
+      const sourceState = this.ensureMachineState(placement, slotsByKey.get(sourceKey));
       const sourceSlots = slotsByKey.get(sourceKey);
 
       (Object.keys(EDGE_DIRECTIONS) as EdgeId[]).forEach((edgeId) => {
@@ -466,66 +507,149 @@ export class FactorySimulation {
         const targetSlots = slotsByKey.get(targetKey);
         if (!hasEdgeHatch(targetSlots, OPPOSITE_EDGE[edgeId], 'energy_in')) return;
 
-        const targetState = this.ensureMachineState(targetPlacement);
+        const targetState = this.ensureMachineState(targetPlacement, targetSlots);
+        const transferLimit = Math.min(
+          this.getHatches(sourceKey, sourceSlots, 'energy_out', edgeId).length,
+          this.getHatches(targetKey, targetSlots, 'energy_in', OPPOSITE_EDGE[edgeId]).length,
+        ) * LV_HATCH_ENERGY_TRANSFER_PER_SECOND;
         const transfer = Math.min(
-          32 * ENERGY_TICKS_PER_SECOND,
-          sourceState.energyStored,
-          Math.max(0, targetState.energyCapacity - targetState.energyStored),
+          transferLimit,
+          this.getStoredAmount(sourceKey, sourceSlots, 'energy_out', edgeId),
+          this.getFillableAmount(targetKey, targetSlots, 'energy_in', undefined, OPPOSITE_EDGE[edgeId]),
         );
         if (transfer <= 0) return;
 
-        sourceState.energyStored -= transfer;
-        targetState.energyStored += transfer;
+        const drained = this.drainHatches(sourceKey, sourceSlots, 'energy_out', transfer, edgeId);
+        const stored = this.fillHatches(targetKey, targetSlots, 'energy_in', drained, undefined, OPPOSITE_EDGE[edgeId]);
+        if (stored <= 0) return;
+
         sourceState.active = true;
-        targetState.status = `Received ${transfer} EU.`;
-        events.push(`Transferred ${transfer} EU to ${MACHINES[targetPlacement.machineId].name}.`);
+        targetState.status = `Received ${stored} EU into input hatches.`;
+        events.push(`Transferred ${stored} EU to ${MACHINES[targetPlacement.machineId].name}.`);
       });
     });
   }
 
-  private syncMachineStates(placements: MachinePlacement[]): void {
+  private syncMachineStates(placements: MachinePlacement[], slotsByKey: Map<string, SlotGrid>): void {
     const activeKeys = new Set(placements.map((placement) => hexKey(placement)));
     [...this.machineStates.keys()].forEach((key) => {
       if (!activeKeys.has(key)) this.machineStates.delete(key);
     });
-    placements.forEach((placement) => this.ensureMachineState(placement));
+    placements.forEach((placement) => this.ensureMachineState(placement, slotsByKey.get(hexKey(placement))));
   }
 
-  private ensureMachineState(placement: MachinePlacement): MachineRuntimeState {
+  private ensureMachineState(placement: MachinePlacement, slots: SlotGrid | undefined): MachineRuntimeState {
     const key = hexKey(placement);
     const existing = this.machineStates.get(key);
-    if (existing) return existing;
+    if (existing) {
+      this.syncHatchStates(existing, slots);
+      return existing;
+    }
 
-    const machine = MACHINES[placement.machineId];
     const state: MachineRuntimeState = {
-      energyStored: 0,
-      energyCapacity: machine.power < 0 ? generatorBatteryCapacity(machine.power) : Math.max(machine.power * ENERGY_TICKS_PER_SECOND, 0),
       workSeconds: 0,
       active: false,
       status: 'Idle',
-      itemBuffer: placement.machineId === 'drill' ? { item: null, amount: 0, capacity: DRILL_BUFFER_CAPACITY } : undefined,
+      hatches: {},
     };
+    this.syncHatchStates(state, slots);
     this.machineStates.set(key, state);
     return state;
   }
 
   private snapshotMachineState(state: MachineRuntimeState): MachineStateSnapshot {
+    const energyHatches = Object.values(state.hatches).filter((hatch) => isEnergyHatch(hatch.typeId));
     return {
-      energyStored: state.energyStored,
-      energyCapacity: state.energyCapacity,
+      energyStored: energyHatches.reduce((total, hatch) => total + hatch.stored, 0),
+      energyCapacity: energyHatches.reduce((total, hatch) => total + hatch.capacity, 0),
       workSeconds: state.workSeconds,
       active: state.active,
       status: state.status,
-      itemBuffer: state.itemBuffer ? { ...state.itemBuffer } : undefined,
+      hatches: sortHatches(Object.values(state.hatches)).map((hatch) => ({ ...hatch })),
     };
+  }
+
+  private syncHatchStates(state: MachineRuntimeState, slots: SlotGrid | undefined): void {
+    const installed = new Set<string>();
+    if (slots) {
+      EDGES.forEach((edge) => {
+        slots[edge.id].forEach((typeId, slotIndex) => {
+          if (typeId === 'empty') return;
+          const id = hatchId(edge.id, slotIndex);
+          installed.add(id);
+          const existing = state.hatches[id];
+          if (existing?.typeId === typeId) return;
+          state.hatches[id] = createHatchState(edge.id, slotIndex, typeId);
+        });
+      });
+    }
+
+    Object.keys(state.hatches).forEach((id) => {
+      if (!installed.has(id)) delete state.hatches[id];
+    });
+  }
+
+  private getHatches(machineKey: string, slots: SlotGrid | undefined, hatchType: HatchTypeId, edgeId?: EdgeId): HatchRuntimeState[] {
+    const state = this.machineStates.get(machineKey);
+    if (!state) return [];
+    if (slots) this.syncHatchStates(state, slots);
+
+    return sortHatches(Object.values(state.hatches).filter((hatch) => hatch.typeId === hatchType && (!edgeId || hatch.edgeId === edgeId)));
+  }
+
+  private getStoredAmount(machineKey: string, slots: SlotGrid | undefined, hatchType: HatchTypeId, edgeId?: EdgeId): number {
+    return this.getHatches(machineKey, slots, hatchType, edgeId).reduce((total, hatch) => total + hatch.stored, 0);
+  }
+
+  private getFillableAmount(machineKey: string, slots: SlotGrid | undefined, hatchType: HatchTypeId, content?: string, edgeId?: EdgeId): number {
+    return this.getHatches(machineKey, slots, hatchType, edgeId).reduce((total, hatch) => total + hatchFillableAmount(hatch, content), 0);
+  }
+
+  private fillHatches(machineKey: string, slots: SlotGrid | undefined, hatchType: HatchTypeId, amount: number, content?: string, edgeId?: EdgeId): number {
+    let remaining = amount;
+    let filled = 0;
+
+    for (const hatch of this.getHatches(machineKey, slots, hatchType, edgeId)) {
+      if (remaining <= 0) break;
+      const accepted = Math.min(remaining, hatchFillableAmount(hatch, content));
+      if (accepted <= 0) continue;
+
+      hatch.stored += accepted;
+      if (content) hatch.content = content;
+      remaining -= accepted;
+      filled += accepted;
+    }
+
+    return filled;
+  }
+
+  private drainHatches(machineKey: string, slots: SlotGrid | undefined, hatchType: HatchTypeId, amount: number, edgeId?: EdgeId): number {
+    let remaining = amount;
+    let drained = 0;
+
+    for (const hatch of this.getHatches(machineKey, slots, hatchType, edgeId)) {
+      if (remaining <= 0) break;
+      const taken = Math.min(remaining, hatch.stored);
+      if (taken <= 0) continue;
+
+      hatch.stored -= taken;
+      if (hatch.stored <= 0) hatch.content = null;
+      remaining -= taken;
+      drained += taken;
+    }
+
+    return drained;
   }
 
   private updatePowerTotals(): void {
     let stored = 0;
     let capacity = 0;
     this.machineStates.forEach((state) => {
-      stored += state.energyStored;
-      capacity += state.energyCapacity;
+      Object.values(state.hatches).forEach((hatch) => {
+        if (!isEnergyHatch(hatch.typeId)) return;
+        stored += hatch.stored;
+        capacity += hatch.capacity;
+      });
     });
     this.powerStored = stored;
     this.powerCapacity = capacity;
@@ -636,4 +760,55 @@ function hasEdgeHatch(slots: SlotGrid | undefined, edgeId: EdgeId, hatchType: Ha
 function isCableConnected(cablesByKey: Map<string, CableGrid>, sourceKey: string, targetKey: string, sourceEdge: EdgeId): boolean {
   const targetEdge = OPPOSITE_EDGE[sourceEdge];
   return Boolean(cablesByKey.get(sourceKey)?.[sourceEdge] || cablesByKey.get(targetKey)?.[targetEdge]);
+}
+
+function hatchId(edgeId: EdgeId, slotIndex: number): string {
+  return `${edgeId}:${slotIndex}`;
+}
+
+function createHatchState(edgeId: EdgeId, slotIndex: number, typeId: HatchTypeId): HatchRuntimeState {
+  return {
+    id: hatchId(edgeId, slotIndex),
+    edgeId,
+    slotIndex,
+    typeId,
+    stored: 0,
+    capacity: hatchCapacity(typeId),
+    content: null,
+    filter: '',
+  };
+}
+
+function hatchCapacity(typeId: HatchTypeId): number {
+  if (isEnergyHatch(typeId)) return LV_HATCH_ENERGY_CAPACITY;
+  if (typeId === 'item_in' || typeId === 'item_out') return LV_ITEM_HATCH_CAPACITY;
+  if (typeId === 'fluid_in' || typeId === 'fluid_out') return LV_FLUID_HATCH_CAPACITY;
+  return 0;
+}
+
+function hatchFillableAmount(hatch: HatchRuntimeState, content: string | undefined): number {
+  if (hatch.capacity <= 0) return 0;
+  if (isFilterableHatch(hatch.typeId)) {
+    if (!content) return 0;
+    if (hatch.filter && hatch.filter !== content) return 0;
+    if (hatch.content && hatch.content !== content) return 0;
+  }
+
+  return Math.max(0, hatch.capacity - hatch.stored);
+}
+
+function isEnergyHatch(typeId: HatchTypeId): boolean {
+  return typeId === 'energy_in' || typeId === 'energy_out';
+}
+
+function isFilterableHatch(typeId: HatchTypeId): boolean {
+  return typeId === 'item_in' || typeId === 'item_out' || typeId === 'fluid_in' || typeId === 'fluid_out';
+}
+
+function edgeOrder(edgeId: EdgeId): number {
+  return EDGES.findIndex((edge) => edge.id === edgeId);
+}
+
+function sortHatches<T extends { edgeId: EdgeId; slotIndex: number }>(hatches: T[]): T[] {
+  return hatches.sort((a, b) => edgeOrder(a.edgeId) - edgeOrder(b.edgeId) || a.slotIndex - b.slotIndex);
 }

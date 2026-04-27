@@ -102,6 +102,7 @@ export class GameScene extends Phaser.Scene {
       installHatch: (edgeId, hatchType) => this.installHatch(edgeId, hatchType),
       installCable: (edgeId) => this.installCable(edgeId),
       collectMachineBuffer: () => this.collectMachineBuffer(),
+      setHatchFilter: (hatchId, filter) => this.setHatchFilter(hatchId, filter),
       mineSelectedDeposit: () => this.mineSelectedDeposit(),
       returnSelectedBuilding: () => this.returnSelectedBuilding(),
       crankManualGenerator: () => this.crankManualGenerator(),
@@ -174,7 +175,7 @@ export class GameScene extends Phaser.Scene {
       if (!placement) return;
 
       const slots = this.slotsByKey.get(key);
-      const state = this.simulation.getMachineState(placement);
+      const state = this.simulation.getMachineState(placement, slots);
       drawMachine(machines, tile.x, tile.y - 33, MACHINES[placement.machineId], resolveTier(slots), slots, key === this.selectedKey, state, this.tickPhase());
     });
     this.worldLayer.add(machines);
@@ -446,6 +447,12 @@ export class GameScene extends Phaser.Scene {
     this.publishHudState();
   }
 
+  private setHatchFilter(hatchId: string, filter: string): void {
+    if (!this.selectedKey) return;
+    this.lastMessage = this.simulation.setHatchFilter(this.selectedKey, hatchId, filter);
+    this.publishHudState();
+  }
+
   private mineSelectedDeposit(): void {
     if (!this.selectedKey) return;
 
@@ -613,7 +620,7 @@ export class GameScene extends Phaser.Scene {
     const selectedPlacement = this.selectedKey ? this.placements.find((placement) => hexKey(placement) === this.selectedKey) : undefined;
     const selectedTile = this.selectedKey ? MAP_TILE_BY_KEY.get(this.selectedKey) : undefined;
     const selectedDeposit = this.selectedKey ? DEPOSIT_BY_KEY.get(this.selectedKey) : undefined;
-    const snapshot = this.simulation.getSnapshot(this.placements);
+    const snapshot = this.simulation.getSnapshot(this.placements, this.slotsByKey);
 
     this.hud.update({
       selectedKey: this.selectedKey,
