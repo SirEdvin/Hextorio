@@ -1,4 +1,4 @@
-import { BUILDABLE_MACHINE_IDS, BUILD_ITEM_BY_MACHINE_ID, DEPOSITS, EDGES, HATCH_TYPES, MACHINES, MATERIAL_BY_NAME, TERRAINS, type DepositPlacement, type MachineDef, type MachineId, type MachinePlacement, type ManualRecipeDef, type MapTile, type SlotGrid } from '../game/data';
+import { BUILDABLE_MACHINE_IDS, BUILD_ITEM_BY_MACHINE_ID, DEPOSITS, EDGES, HATCH_TYPES, MACHINES, MATERIAL_BY_NAME, TERRAINS, type DepositPlacement, type MachineDef, type MachineId, type MachinePlacement, type ManualRecipeDef, type MaterialDef, type MapTile, type SlotGrid } from '../game/data';
 
 interface ManualCraftJobView {
   id: number;
@@ -6,6 +6,14 @@ interface ManualCraftJobView {
   name: string;
   remainingSeconds: number;
   totalSeconds: number;
+  waiting: boolean;
+}
+
+interface ManualCraftPlanView {
+  craftable: boolean;
+  direct: boolean;
+  jobCount: number;
+  missing: [string, number][];
 }
 
 export interface HudState {
@@ -29,6 +37,7 @@ export interface HudState {
   message: string;
   manualRecipes: ManualRecipeDef[];
   manualCraftQueue: ManualCraftJobView[];
+  manualCraftPlans: Record<string, ManualCraftPlanView>;
   activeNetworkName: string;
   manualGeneratorSeconds: number;
   objectiveComplete: boolean;
@@ -289,7 +298,7 @@ export class HudController {
     if (entries.length === 0) return '<p class="empty-note">Storage is empty.</p>';
 
     return entries.map(([item, amount]) => {
-      return `<div class="inventory-item"><span>${escapeHtml(shortItem(item))}</span><b>${amount}</b><em>${escapeHtml(item)}</em></div>`;
+      return `<div class="inventory-item">${renderItemIcon(item)}<b>${amount}</b><em>${escapeHtml(item)}</em></div>`;
     }).join('');
   }
 
@@ -304,8 +313,8 @@ export class HudController {
       queue = `
         <section class="craft-queue-panel">
           <div class="queue-heading"><span>Active Craft Queue</span><em>${state.manualCraftQueue.length} jobs</em></div>
-          <div class="craft-queue-current" style="--progress:${activeProgress}%">
-            <span>Now Crafting</span>
+          <div class="craft-queue-current ${activeJob.waiting ? 'waiting' : ''}" style="--progress:${activeProgress}%">
+            <span>${activeJob.waiting ? 'Waiting For Inputs' : 'Now Crafting'}</span>
             <b>${escapeHtml(activeJob.name)}</b>
             <em>${activeJob.remainingSeconds}s / ${activeJob.totalSeconds}s</em>
           </div>
@@ -324,16 +333,30 @@ export class HudController {
       `;
     }
 
-    const recipes = state.manualRecipes.map((recipe) => {
-      const affordable = canAfford(recipe, inventory);
-      const inputs = Object.entries(recipe.inputs).map(([item, amount]) => `${amount} ${item}`).join(', ');
-      const outputs = Object.entries(recipe.outputs).map(([item, amount]) => `${amount} ${item}`).join(', ');
+    const recipes = state.manualRecipes
+      .map((recipe) => ({ recipe, plan: state.manualCraftPlans[recipe.id] ?? directCraftPlan(recipe, inventory) }))
+      .sort((a, b) => {
+        if (a.plan.craftable !== b.plan.craftable) return a.plan.craftable ? -1 : 1;
+        if (a.plan.direct !== b.plan.direct) return a.plan.direct ? -1 : 1;
+        if (a.recipe.category !== b.recipe.category) return categoryOrder(a.recipe.category) - categoryOrder(b.recipe.category);
+        return a.recipe.name.localeCompare(b.recipe.name);
+      })
+      .map(({ recipe, plan }) => {
+      const inputs = renderRecipeItems(recipe.inputs);
+      const outputs = renderRecipeItems(recipe.outputs);
+      const action = plan.craftable ? (plan.direct ? 'Queue' : `Queue ${plan.jobCount} steps`) : 'Missing';
+      const status = plan.craftable
+        ? plan.direct ? 'Ready now' : `${plan.jobCount - 1} prerequisites will be queued`
+        : formatMissing(plan.missing);
       return `
-        <button class="craft-card" ${affordable ? `data-craft="${recipe.id}"` : 'disabled'} type="button">
-          <strong>${escapeHtml(recipe.name)}</strong>
-          <small>${escapeHtml(outputs)}</small>
-          <em>${escapeHtml(inputs)} · ${recipe.seconds}s</em>
-          <span>Queue</span>
+        <button class="craft-card ${plan.craftable ? 'craftable' : 'locked'}" ${plan.craftable ? `data-craft="${recipe.id}"` : 'disabled'} type="button">
+          <div class="craft-card-heading">
+            <strong>${escapeHtml(recipe.name)}</strong>
+            <span class="craft-action">${escapeHtml(action)}</span>
+          </div>
+          <div class="recipe-line"><b>Out</b><div class="recipe-items">${outputs}</div></div>
+          <div class="recipe-line"><b>In</b><div class="recipe-items">${inputs}</div></div>
+          <em class="craft-meta">${escapeHtml(recipe.category)} · ${recipe.seconds}s · ${escapeHtml(status)}</em>
         </button>
       `;
     }).join('');
@@ -378,6 +401,60 @@ function toCssColor(value: number): string {
   return `#${value.toString(16).padStart(6, '0')}`;
 }
 
+function renderItemIcon(item: string): string {
+  const material = MATERIAL_BY_NAME[item];
+  if (material) return renderMaterialIcon(material);
+
+  return `<span class="item-icon fallback">${escapeHtml(shortItem(item))}</span>`;
+}
+
+function renderMaterialIcon(material: MaterialDef): string {
+  const color = materialColor(material);
+  const shade = shadeColor(color, -30);
+
+  if (material.type === 'ore') {
+    return `<svg class="item-icon material ore" viewBox="0 0 32 32" aria-hidden="true"><polygon points="8,20 11,10 22,7 27,15 21,25 12,26" fill="${color}"/><polyline points="11,10 17,17 22,7" fill="none" stroke="${shade}" stroke-width="2"/><circle cx="20" cy="14" r="2" fill="#fff" opacity="0.38"/></svg>`;
+  }
+
+  if (material.type === 'dust') {
+    return `<svg class="item-icon material dust" viewBox="0 0 32 32" aria-hidden="true"><circle cx="12" cy="19" r="6" fill="${color}"/><circle cx="20" cy="15" r="5" fill="${shade}"/><circle cx="21" cy="23" r="3" fill="${color}" opacity="0.8"/></svg>`;
+  }
+
+  if (material.type === 'ingot') {
+    return `<svg class="item-icon material ingot" viewBox="0 0 32 32" aria-hidden="true"><path d="M8 12h16l3 9H5l3-9Z" fill="${color}"/><path d="M8 12h16l-3 5H6l2-5Z" fill="#fff" opacity="0.28"/><path d="M5 21h22" stroke="${shade}" stroke-width="2"/></svg>`;
+  }
+
+  if (material.type === 'plate') {
+    return `<svg class="item-icon material plate" viewBox="0 0 32 32" aria-hidden="true"><polygon points="7,11 23,8 27,20 10,24" fill="${color}"/><polyline points="9,13 23,10 25,18" fill="none" stroke="#fff" stroke-width="2" opacity="0.35"/></svg>`;
+  }
+
+  if (material.type === 'rod') {
+    return `<svg class="item-icon material rod" viewBox="0 0 32 32" aria-hidden="true"><path d="M8 22 24 8" stroke="${shade}" stroke-width="7" stroke-linecap="round"/><path d="M8 22 24 8" stroke="${color}" stroke-width="4" stroke-linecap="round"/></svg>`;
+  }
+
+  if (material.type === 'screw') {
+    return `<svg class="item-icon material screw" viewBox="0 0 32 32" aria-hidden="true"><path d="M9 22 23 8" stroke="${color}" stroke-width="5" stroke-linecap="round"/><path d="M11 20h8M14 17h8M17 14h6" stroke="${shade}" stroke-width="2" stroke-linecap="round"/></svg>`;
+  }
+
+  if (material.type === 'wire') {
+    return `<svg class="item-icon material wire" viewBox="0 0 32 32" aria-hidden="true"><path d="M7 20c4-10 8 10 12 0s4-6 7-4" fill="none" stroke="${color}" stroke-width="4" stroke-linecap="round"/><path d="M7 24c4-10 8 10 12 0s4-6 7-4" fill="none" stroke="${shade}" stroke-width="2" stroke-linecap="round" opacity="0.9"/></svg>`;
+  }
+
+  if (material.type === 'pipe') {
+    return `<svg class="item-icon material pipe" viewBox="0 0 32 32" aria-hidden="true"><rect x="7" y="11" width="18" height="11" rx="5" fill="${color}"/><rect x="11" y="14" width="10" height="5" rx="2.5" fill="#fbf4e8" opacity="0.9"/><path d="M8 13h16" stroke="#fff" stroke-width="2" opacity="0.28"/></svg>`;
+  }
+
+  if (material.type === 'crystal' || material.type === 'component') {
+    return `<svg class="item-icon material crystal" viewBox="0 0 32 32" aria-hidden="true"><polygon points="16,5 24,15 17,28 8,17" fill="${color}"/><polygon points="16,5 17,28 12,17" fill="#fff" opacity="0.28"/><polyline points="8,17 16,15 24,15" fill="none" stroke="${shade}" stroke-width="1.8"/></svg>`;
+  }
+
+  if (material.type === 'building') {
+    return `<svg class="item-icon material building" viewBox="0 0 32 32" aria-hidden="true"><rect x="7" y="12" width="18" height="13" rx="3" fill="${color}"/><path d="M10 12 16 7l6 5" fill="none" stroke="${shade}" stroke-width="3" stroke-linejoin="round"/><circle cx="22" cy="15" r="2" fill="#fff" opacity="0.45"/></svg>`;
+  }
+
+  return `<svg class="item-icon material" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="10" fill="${color}"/><circle cx="12" cy="12" r="3" fill="#fff" opacity="0.32"/></svg>`;
+}
+
 function shortItem(item: string): string {
   const material = MATERIAL_BY_NAME[item];
   if (material?.short) return material.short;
@@ -385,6 +462,65 @@ function shortItem(item: string): string {
   const words = item.split(' ');
   if (words.length === 1) return item.slice(0, 3).toUpperCase();
   return words.map((word) => word[0]).join('').slice(0, 3).toUpperCase();
+}
+
+function renderRecipeItems(items: Record<string, number>): string {
+  return Object.entries(items).map(([item, amount]) => {
+    return `<span class="recipe-item">${renderItemIcon(item)}<span>${amount} ${escapeHtml(item)}</span></span>`;
+  }).join('');
+}
+
+function directCraftPlan(recipe: ManualRecipeDef, inventory: Map<string, number>): ManualCraftPlanView {
+  const craftable = canAfford(recipe, inventory);
+  const missing = Object.entries(recipe.inputs)
+    .map(([item, amount]) => [item, Math.max(0, amount - (inventory.get(item) ?? 0))] as [string, number])
+    .filter(([, amount]) => amount > 0);
+  return { craftable, direct: craftable, jobCount: craftable ? 1 : 0, missing };
+}
+
+function formatMissing(missing: [string, number][]): string {
+  if (missing.length === 0) return 'Missing ingredients';
+  return `Needs ${missing.slice(0, 3).map(([item, amount]) => `${amount} ${item}`).join(', ')}`;
+}
+
+function categoryOrder(category: ManualRecipeDef['category']): number {
+  return ['Material', 'Component', 'Machine', 'Logistics', 'Objective'].indexOf(category);
+}
+
+function materialColor(material: MaterialDef): string {
+  const base = material.base ?? material.id;
+  const colors: Record<string, string> = {
+    iron: '#8f8b82',
+    copper: '#c87543',
+    tin: '#b9c1c9',
+    bronze: '#b8844f',
+    gold: '#d6ad3f',
+    nickel: '#9ca77d',
+    zinc: '#8fb8b6',
+    aluminum: '#c5c2aa',
+    quartz: '#9ed8ed',
+    salt: '#e8dfcc',
+    diamond: '#8ce0dc',
+    apatite: '#70d39a',
+  };
+
+  if (colors[base]) return colors[base];
+  if (material.type === 'building') return '#9d63d9';
+  if (material.type === 'fluid') return '#4a9bc2';
+  return '#d9a85f';
+}
+
+function shadeColor(hex: string, amount: number): string {
+  const normalized = hex.replace('#', '');
+  const value = Number.parseInt(normalized, 16);
+  const r = clampByte((value >> 16) + amount);
+  const g = clampByte(((value >> 8) & 0xff) + amount);
+  const b = clampByte((value & 0xff) + amount);
+  return `#${((r << 16) | (g << 8) | b).toString(16).padStart(6, '0')}`;
+}
+
+function clampByte(value: number): number {
+  return Math.max(0, Math.min(255, value));
 }
 
 function renderPowerText(power: number): string {

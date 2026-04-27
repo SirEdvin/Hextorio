@@ -40,6 +40,8 @@ The active engine direction is Phaser 3. The game is fundamentally 2D/isometric 
 - Manual mining is the bootstrap phase, not the long-term resource solution.
 - A separate manual crafting page lets the player convert raw ore into ingots, ingots into plates, and plates into first machines/components.
 - Manual crafting is queue-based and takes time.
+- Manual crafting supports chain crafting: if the player has enough source materials for a recipe, clicking the target recipe queues prerequisite manual crafts first.
+- Manual crafting recipes should sort currently craftable or chain-craftable recipes above unavailable recipes.
 - All basic material recipes are tier 0 recipes and can be crafted manually, just slowly.
 - Tier 0 recipes are the same recipes used by machines; machines only perform them faster and automate them.
 - Recipes above tier 0 require a machine of that tier or higher.
@@ -68,6 +70,7 @@ The active engine direction is Phaser 3. The game is fundamentally 2D/isometric 
 - Network machines use violet trim instead of cyan.
 - Power machines use warm red-orange trim.
 - Machine rigs should be simple silhouettes: bowl, gear, arm, tank, drill, orb, rack, crate, turbine.
+- Storage and recipe UI should use material-colored icons for material items rather than relying on text abbreviations.
 - Do not make machines look like generic 3D blocks unless the entire art direction changes.
 
 ## Existing Machine Model

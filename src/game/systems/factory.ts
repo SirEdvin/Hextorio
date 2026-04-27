@@ -7,6 +7,14 @@ export interface ManualCraftJob {
   name: string;
   remainingSeconds: number;
   totalSeconds: number;
+  waiting: boolean;
+}
+
+export interface ManualCraftPlanSummary {
+  craftable: boolean;
+  direct: boolean;
+  jobCount: number;
+  missing: [string, number][];
 }
 
 export interface FactorySnapshot {
@@ -20,6 +28,7 @@ export interface FactorySnapshot {
   storageSlotsUsed: number;
   storageSlotsCapacity: number;
   manualCraftQueue: ManualCraftJob[];
+  manualCraftPlans: Record<string, ManualCraftPlanSummary>;
   activeNetworkName: string;
   manualGeneratorSeconds: number;
   objectiveComplete: boolean;
@@ -37,6 +46,25 @@ MACHINE_RECIPES.forEach((recipe) => {
   RECIPES_BY_MACHINE.set(recipe.machineId, recipes);
 });
 
+const MANUAL_RECIPE_BY_ID = new Map(MANUAL_RECIPES.map((recipe) => [recipe.id, recipe]));
+const MANUAL_RECIPE_BY_OUTPUT = new Map<string, (typeof MANUAL_RECIPES)[number]>();
+MANUAL_RECIPES.forEach((recipe) => {
+  Object.keys(recipe.outputs).forEach((item) => {
+    if (!MANUAL_RECIPE_BY_OUTPUT.has(item)) MANUAL_RECIPE_BY_OUTPUT.set(item, recipe);
+  });
+});
+
+interface QueuedManualCraftJob extends ManualCraftJob {
+  inputs: Inventory;
+  outputs: Inventory;
+  started: boolean;
+}
+
+interface ManualCraftPlan {
+  recipes: (typeof MANUAL_RECIPES)[number][];
+  direct: boolean;
+}
+
 export class FactorySimulation {
   private tick = 0;
   private powerStored = 0;
@@ -44,7 +72,7 @@ export class FactorySimulation {
   private runningLastTick = 0;
   private manualGeneratorSeconds = 0;
   private nextCraftJobId = 1;
-  private readonly manualCraftQueue: ManualCraftJob[] = [];
+  private readonly manualCraftQueue: QueuedManualCraftJob[] = [];
   private readonly inventory: Inventory = {
     'Mesh Controller': 1,
   };
@@ -107,19 +135,33 @@ export class FactorySimulation {
   }
 
   startManualRecipe(recipeId: string): string {
-    const recipe = MANUAL_RECIPES.find((entry) => entry.id === recipeId);
+    const recipe = MANUAL_RECIPE_BY_ID.get(recipeId);
     if (!recipe) return 'Unknown manual recipe.';
-    if (!this.consume(recipe.inputs)) return `Missing ingredients for ${recipe.name}.`;
 
-    this.manualCraftQueue.push({
-      id: this.nextCraftJobId,
-      recipeId: recipe.id,
-      name: recipe.name,
-      remainingSeconds: recipe.seconds,
-      totalSeconds: recipe.seconds,
+    const plan = this.createManualCraftPlan(recipeId);
+    if (!plan) {
+      const summary = this.describeManualCraftPlan(recipeId);
+      const missing = summary.missing.slice(0, 3).map(([item, amount]) => `${amount} ${item}`).join(', ');
+      return missing ? `Missing raw materials for ${recipe.name}: ${missing}.` : `Missing ingredients for ${recipe.name}.`;
+    }
+
+    plan.recipes.forEach((plannedRecipe) => {
+      this.manualCraftQueue.push({
+        id: this.nextCraftJobId,
+        recipeId: plannedRecipe.id,
+        name: plannedRecipe.name,
+        remainingSeconds: plannedRecipe.seconds,
+        totalSeconds: plannedRecipe.seconds,
+        waiting: false,
+        inputs: plannedRecipe.inputs,
+        outputs: plannedRecipe.outputs,
+        started: false,
+      });
+      this.nextCraftJobId += 1;
     });
-    this.nextCraftJobId += 1;
-    return `Queued ${recipe.name}.`;
+
+    if (plan.recipes.length === 1) return `Queued ${recipe.name}.`;
+    return `Queued ${recipe.name} with ${plan.recipes.length - 1} prerequisite crafts.`;
   }
 
   crankManualGenerator(): string {
@@ -144,7 +186,15 @@ export class FactorySimulation {
       meshChannelsCapacity,
       storageSlotsUsed: this.computeStorageSlotsUsed(),
       storageSlotsCapacity,
-      manualCraftQueue: this.manualCraftQueue.map((job) => ({ ...job })),
+      manualCraftQueue: this.manualCraftQueue.map((job) => ({
+        id: job.id,
+        recipeId: job.recipeId,
+        name: job.name,
+        remainingSeconds: job.remainingSeconds,
+        totalSeconds: job.totalSeconds,
+        waiting: !job.started && !this.has(job.inputs),
+      })),
+      manualCraftPlans: this.describeManualCraftPlans(),
       activeNetworkName: storageSlotsCapacity > 0 ? 'Network 1' : 'No storage network',
       manualGeneratorSeconds: this.manualGeneratorSeconds,
       objectiveComplete: (this.inventory['Low-Level Circuit'] ?? 0) > 0,
@@ -155,15 +205,110 @@ export class FactorySimulation {
     const job = this.manualCraftQueue[0];
     if (!job) return null;
 
+    if (!job.started) {
+      if (!this.consume(job.inputs)) {
+        job.waiting = true;
+        return `Waiting for ingredients to start ${job.name}.`;
+      }
+      job.started = true;
+      job.waiting = false;
+    }
+
     job.remainingSeconds -= 1;
     if (job.remainingSeconds > 0) return null;
 
-    const recipe = MANUAL_RECIPES.find((entry) => entry.id === job.recipeId);
     this.manualCraftQueue.shift();
+    this.produce(job.outputs);
+    return `Completed ${job.name}.`;
+  }
+
+  private describeManualCraftPlans(): Record<string, ManualCraftPlanSummary> {
+    return Object.fromEntries(MANUAL_RECIPES.map((recipe) => [recipe.id, this.describeManualCraftPlan(recipe.id)]));
+  }
+
+  private describeManualCraftPlan(recipeId: string): ManualCraftPlanSummary {
+    const plan = this.createManualCraftPlan(recipeId);
+    if (plan) {
+      return { craftable: true, direct: plan.direct, jobCount: plan.recipes.length, missing: [] };
+    }
+
+    return { craftable: false, direct: false, jobCount: 0, missing: this.findMissingManualCraftInputs(recipeId) };
+  }
+
+  private createManualCraftPlan(recipeId: string): ManualCraftPlan | null {
+    const recipe = MANUAL_RECIPE_BY_ID.get(recipeId);
     if (!recipe) return null;
 
-    this.produce(recipe.outputs);
-    return `Completed ${recipe.name}.`;
+    const available = { ...this.inventory };
+    const recipes: (typeof MANUAL_RECIPES)[number][] = [];
+    const stack = new Set<string>();
+    const direct = this.has(recipe.inputs);
+
+    if (!this.planManualRecipe(recipe, available, recipes, stack)) return null;
+    return { recipes, direct };
+  }
+
+  private planManualRecipe(
+    recipe: (typeof MANUAL_RECIPES)[number],
+    available: Inventory,
+    recipes: (typeof MANUAL_RECIPES)[number][],
+    stack: Set<string>,
+  ): boolean {
+    if (stack.has(recipe.id)) return false;
+    stack.add(recipe.id);
+
+    for (const [item, amount] of Object.entries(recipe.inputs)) {
+      if (!this.planManualItem(item, amount, available, recipes, stack)) {
+        stack.delete(recipe.id);
+        return false;
+      }
+    }
+
+    recipes.push(recipe);
+    Object.entries(recipe.outputs).forEach(([item, amount]) => {
+      available[item] = (available[item] ?? 0) + amount;
+    });
+    stack.delete(recipe.id);
+    return true;
+  }
+
+  private planManualItem(
+    item: string,
+    amount: number,
+    available: Inventory,
+    recipes: (typeof MANUAL_RECIPES)[number][],
+    stack: Set<string>,
+  ): boolean {
+    const current = available[item] ?? 0;
+    if (current >= amount) {
+      available[item] = current - amount;
+      return true;
+    }
+
+    available[item] = 0;
+    const remaining = amount - current;
+    const producer = MANUAL_RECIPE_BY_OUTPUT.get(item);
+    const outputAmount = producer?.outputs[item] ?? 0;
+    if (!producer || outputAmount <= 0) return false;
+
+    const craftCount = Math.ceil(remaining / outputAmount);
+    for (let craft = 0; craft < craftCount; craft += 1) {
+      if (!this.planManualRecipe(producer, available, recipes, stack)) return false;
+    }
+
+    const produced = available[item] ?? 0;
+    if (produced < remaining) return false;
+    available[item] = produced - remaining;
+    return true;
+  }
+
+  private findMissingManualCraftInputs(recipeId: string): [string, number][] {
+    const recipe = MANUAL_RECIPE_BY_ID.get(recipeId);
+    if (!recipe) return [];
+
+    return Object.entries(recipe.inputs)
+      .map(([item, amount]) => [item, Math.max(0, amount - (this.inventory[item] ?? 0))] as [string, number])
+      .filter(([, amount]) => amount > 0);
   }
 
   private runMachine(placement: MachinePlacement, slots: SlotGrid | undefined): string | null {
