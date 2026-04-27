@@ -160,7 +160,8 @@ These are initial working recipes for the first objective. They can be rebalance
 - The game should include tutorial guidance, but the map itself should be procedurally generated.
 - The prototype world is currently a deterministic 500x500 generated hex map.
 - Rendering uses viewport culling so the full world can be large without drawing every tile at once.
-- Terrain hexes are pre-rendered to small texture sprites instead of kept as large live vector `Graphics` batches.
+- Static terrain renders through cached chunk textures, not individual tile sprites or live vector `Graphics` batches.
+- Dynamic overlays such as deposits, machines, and selected-tile outlines stay separate from terrain chunks.
 - World tile clicks are resolved from pointer coordinates instead of per-tile interactive hit zones for performance.
 - The immediate starting biome around the origin should be grass.
 - Procedural generation must guarantee the starting area contains water, iron, copper, tin, quartz, and oil.
