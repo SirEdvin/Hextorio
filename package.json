@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Hex tile factory automation prototype inspired by GregTech and AE2.",
+  "description": "Three.js hex tile factory automation prototype inspired by GregTech and AE2.",
   "scripts": {
     "dev": "vite --host 0.0.0.0",
     "build": "tsc --noEmit && vite build",
@@ -11,9 +11,10 @@
     "preview": "vite preview --host 0.0.0.0"
   },
   "dependencies": {
-    "phaser": "^3.90.0"
+    "three": "^0.181.0"
   },
   "devDependencies": {
+    "@types/three": "^0.181.0",
     "@types/node": "^24.0.0",
     "typescript": "^5.9.0",
     "vite": "^7.1.0"

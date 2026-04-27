@@ -56,7 +56,7 @@ export class HudController {
         <div class="brand-mark" aria-hidden="true"></div>
         <div class="brand-copy">
           <strong>Hextorio</strong>
-          <span>alpha 0.1.0 Phaser prototype</span>
+          <span>alpha 0.2.0 Three.js prototype</span>
         </div>
         <div class="top-stat"><span>Power</span><b>${Math.round(state.powerStored)} / ${state.powerCapacity} EU</b><i style="--value:${powerPercent}%"></i></div>
         <div class="top-stat"><span>Mesh</span><b>${state.meshChannelsUsed} / ${state.meshChannelsCapacity} ch</b><i style="--value:${Math.round((state.meshChannelsUsed / Math.max(1, state.meshChannelsCapacity)) * 100)}%"></i></div>

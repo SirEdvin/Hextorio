@@ -1,27 +1,16 @@
-import Phaser from 'phaser';
 import './styles.css';
-import { GameScene } from './game/scenes/GameScene';
+import { ThreeGame } from './game/three/ThreeGame';
 
-const game = new Phaser.Game({
-  type: Phaser.AUTO,
-  parent: 'game',
-  backgroundColor: '#7f9f5e',
-  scale: {
-    mode: Phaser.Scale.RESIZE,
-    autoCenter: Phaser.Scale.CENTER_BOTH,
-    width: window.innerWidth,
-    height: window.innerHeight,
-  },
-  render: {
-    antialias: true,
-    pixelArt: false,
-  },
-  input: {
-    activePointers: 3,
-  },
-  scene: [GameScene],
-});
+const gameRoot = document.getElementById('game');
+const hudRoot = document.getElementById('hud');
+
+if (!gameRoot || !hudRoot) {
+  throw new Error('Missing #game or #hud root element.');
+}
+
+const game = new ThreeGame(gameRoot, hudRoot);
+game.start();
 
 window.addEventListener('beforeunload', () => {
-  game.destroy(true);
+  game.destroy();
 });
