@@ -113,14 +113,6 @@ export interface MachineRecipeDef {
 
 type MaterialSourceDef = MaterialDef | MaterialSetDef;
 
-const MATERIAL_DEFINITIONS = materialData as unknown as MaterialSourceDef[];
-const MATERIAL_SETS = MATERIAL_DEFINITIONS.filter(isMaterialSet);
-
-export const MATERIALS = expandMaterials(MATERIAL_DEFINITIONS);
-export const MATERIAL_BY_NAME = Object.fromEntries(MATERIALS.map((material) => [material.name, material])) as Record<string, MaterialDef>;
-export const MANUAL_RECIPES = mergeRecipes(generateManualMaterialRecipes(MATERIAL_SETS), manualRecipeData as unknown as ManualRecipeDef[]);
-export const MACHINE_RECIPES = mergeRecipes(generateMachineMaterialRecipes(MATERIAL_SETS), machineRecipeData as unknown as MachineRecipeDef[]);
-
 const FORM_SHORT: Record<MaterialForm, string> = {
   raw: '',
   ore: 'O',
@@ -133,6 +125,14 @@ const FORM_SHORT: Record<MaterialForm, string> = {
   pipe: 'PI',
   polished: 'P',
 };
+
+const MATERIAL_DEFINITIONS = materialData as unknown as MaterialSourceDef[];
+const MATERIAL_SETS = MATERIAL_DEFINITIONS.filter(isMaterialSet);
+
+export const MATERIALS = expandMaterials(MATERIAL_DEFINITIONS);
+export const MATERIAL_BY_NAME = Object.fromEntries(MATERIALS.map((material) => [material.name, material])) as Record<string, MaterialDef>;
+export const MANUAL_RECIPES = mergeRecipes(generateManualMaterialRecipes(MATERIAL_SETS), manualRecipeData as unknown as ManualRecipeDef[]);
+export const MACHINE_RECIPES = mergeRecipes(generateMachineMaterialRecipes(MATERIAL_SETS), machineRecipeData as unknown as MachineRecipeDef[]);
 
 function isMaterialSet(definition: MaterialSourceDef): definition is MaterialSetDef {
   return (definition as MaterialSetDef).kind === 'material-set';
