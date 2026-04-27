@@ -132,6 +132,7 @@ The active engine direction is Phaser 3. The game is fundamentally 2D/isometric 
 - Energy overlays show energy hatches, item logistics overlays show item hatches, and fluid logistics overlays show fluid hatches.
 - The Logistics tab summarizes connector inventory, direct cable/pipe links, linked machine counts, and current network counts.
 - Overlay hatch endpoints are drawn closer to their owning machine than the normal hatch wheel so opposing hatches on neighboring machines do not overlap during selection.
+- Placed cable and pipe visuals anchor to the corresponding machine hex edge, not to the temporary hatch wheel or overlay target positions.
 - Connections are virtual and do not block world tiles from later machine placement.
 - Logistics pipe networks move item/fluid contents between directly linked matching output/input hatches using the selected pipe's medium and rate.
 - Pipe drawing includes moving item/fluid pulses only for actual transferred contents, moving from the output machine toward the input machine along that pipe network.
