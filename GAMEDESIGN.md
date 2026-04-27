@@ -34,8 +34,9 @@ The active engine direction is Phaser 3. The game is fundamentally 2D/isometric 
 
 - The player starts with a single storage network controller.
 - The starting storage network controller can be placed anywhere by the player.
-- The player can manually mine raw ore and crystal from deposits with the mouse.
-- Manual mining is intentionally slow: one click yields one ore or crystal.
+- The player can manually mine raw ore and crystal from selected deposits through an inspector button.
+- Clicking a deposit selects it; it should not immediately mine or consume an action.
+- Manual mining is intentionally slow: one inspector-button press yields one ore or crystal.
 - Manual mining is the bootstrap phase, not the long-term resource solution.
 - A separate manual crafting page lets the player convert raw ore into ingots, ingots into plates, and plates into first machines/components.
 - Manual crafting is queue-based and takes time.
@@ -47,6 +48,8 @@ The active engine direction is Phaser 3. The game is fundamentally 2D/isometric 
 - The player can have multiple storage networks and can switch between/explore them effortlessly.
 - The player can take machines and items from any known storage network for placement/crafting.
 - The build rail only shows placeable buildings that currently exist in storage.
+- Buildings are placed by dragging stored building cards from the build rail onto an empty world hex.
+- Placed buildings can be returned to storage when the active storage network has room for the building item.
 - The first crafted machines should include miner, pump, smelter, bending machine, and steam turbine.
 - The first miner requires power immediately.
 - The early power challenge is to build pump plus steam turbine support before the miner can run.
@@ -94,7 +97,8 @@ The active engine direction is Phaser 3. The game is fundamentally 2D/isometric 
 ## Current Prototype Loop
 
 - The player can inspect tiles, deposits, and machines.
-- The player can select a machine from the build rail and place it on an empty hex.
+- The player drags stored buildings from the build rail and drops them on empty hexes.
+- Deposits are selected first, then manually mined from the inspector.
 - The simulation ticks every second in the current prototype.
 - Power is stored globally for now.
 - Turbines generate power from steam or water placeholders.
@@ -102,7 +106,8 @@ The active engine direction is Phaser 3. The game is fundamentally 2D/isometric 
 - Parallel hatches increase cycles per tick in the current simplified model.
 - Storage and network machines currently affect HUD stats more than actual routing.
 - Current prototype hatches are placeholders and should be replaced by the craft/install hatch model.
-- Manual and machine recipes are loaded from JSON data files, not hard-coded in simulation code.
+- Materials are defined in JSON; standard material forms and material-part recipes are generated from material-set metadata.
+- Hand-authored recipe JSON should be reserved for special recipes such as alloys, rotors, buildings, logistics kits, objectives, and bespoke machine behavior.
 
 ## Resource And Recipe Direction
 
@@ -110,6 +115,8 @@ The active engine direction is Phaser 3. The game is fundamentally 2D/isometric 
 - Current deposits include iron, copper, gold, nickel, tin, zinc, aluminum, salt, quartz, diamond, apatite, and oil.
 - Deposits are infinite.
 - Material/item definitions are loaded from JSON and should be the source of truth for item names, short labels, categories, tiers, and tags.
+- Metals and crystals are defined as material sets with generated forms instead of manually listing every ore, dust, ingot, plate, rod, screw, wire, pipe, or polished item.
+- Standard material-part recipes are generated automatically from the forms present on each material set.
 - Deposit richness can still affect mining speed, yield, purity, or automation throughput, but deposits should not run out.
 - Materials should follow a GregTech-like part taxonomy.
 - Metals can have part forms such as ingot, plate, rod, long rod, screw, bolt, wire, fine wire, foil, dust, and other later forms as needed.
@@ -221,10 +228,10 @@ These are initial working recipes for the first objective. They can be rebalance
 
 ## UI Direction
 
-- Topbar shows brand, tabs, view/engine label, power, heat, mesh, and current build mode.
+- Topbar shows brand, tabs, real power state, storage capacity, mesh channel state, and current placement action.
 - Left rail shows build options and inventory.
 - Right rail shows selection details, hatches, recipe data, and adjacency notes.
-- Bottom statusbar shows selected tile, running state, tick, and short contextual help.
+- Bottom statusbar shows objective progress, storage availability, and short contextual help.
 - Future modal/config UI should edit installed edge hatches spatially and clearly show edge direction.
 - Non-world HUD pages disable Phaser world input so UI clicks cannot select world tiles underneath.
 
@@ -245,7 +252,6 @@ These are initial working recipes for the first objective. They can be rebalance
 - Should the game have a player character, or is it purely god-view factory planning?
 - Should terrain constrain placement, or can every non-water tile support any machine?
 - Should recipes be deterministic fixed chains, configurable per machine, or selected through patterns?
-- Should heat be a real system, a power efficiency modifier, or only a UI/resource theme?
 - What is the desired complexity ceiling compared to GregTech and AE2?
 - Should there be enemies, pollution, maintenance, or other external pressure?
 - What save/load format should be used once placement and inventory persistence matter?

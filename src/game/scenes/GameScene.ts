@@ -55,8 +55,10 @@ export class GameScene extends Phaser.Scene {
   private slotsByKey = new Map<string, SlotGrid>();
   private selectedKey: string | null = '0,0';
   private buildMachineId: MachineId | null = null;
+  private buildPreviewKey: string | null = null;
+  private draggingBuild = false;
   private hudPage: HudPage = 'world';
-  private lastMessage = 'Click a machine or choose one from Build.';
+  private lastMessage = 'Select a tile, mine deposits from the inspector, or drag a building from Build.';
   private pointerDownAt: Phaser.Math.Vector2 | null = null;
   private cameraScrollAt: Phaser.Math.Vector2 | null = null;
   private renderQueued = false;
@@ -77,10 +79,14 @@ export class GameScene extends Phaser.Scene {
     if (!hudRoot) throw new Error('Missing #hud element.');
 
     this.hud = new HudController(hudRoot, {
-      pickMachine: (machineId) => this.startBuild(machineId),
+      startBuildDrag: (machineId, clientX, clientY) => this.startBuildDrag(machineId, clientX, clientY),
+      moveBuildDrag: (clientX, clientY) => this.moveBuildDrag(clientX, clientY),
+      finishBuildDrag: (clientX, clientY) => this.finishBuildDrag(clientX, clientY),
       cancelBuild: () => this.cancelBuild(),
       centerCamera: () => this.centerCamera(),
       startCraft: (recipeId) => this.startManualCraft(recipeId),
+      mineSelectedDeposit: () => this.mineSelectedDeposit(),
+      returnSelectedBuilding: () => this.returnSelectedBuilding(),
       crankManualGenerator: () => this.crankManualGenerator(),
       pageChanged: (page) => this.setHudPage(page),
     });
@@ -150,6 +156,17 @@ export class GameScene extends Phaser.Scene {
     });
     this.worldLayer.add(machines);
 
+    if (this.buildMachineId && this.buildPreviewKey) {
+      const previewTile = MAP_TILE_BY_KEY.get(this.buildPreviewKey);
+      const occupied = previewTile ? placementByKey.has(this.buildPreviewKey) : false;
+      if (previewTile) {
+        const positioned = this.positionTile(previewTile);
+        const preview = this.add.graphics().setAlpha(occupied ? 0.24 : 0.52);
+        drawMachine(preview, positioned.x, positioned.y - 33, MACHINES[this.buildMachineId], 0, undefined, false);
+        this.worldLayer.add(preview);
+      }
+    }
+
   }
 
   private handleTilePointerUp(key: string, pointer: Phaser.Input.Pointer): void {
@@ -162,43 +179,12 @@ export class GameScene extends Phaser.Scene {
     const existingPlacement = this.placements.find((placement) => hexKey(placement) === key);
     const deposit = DEPOSIT_BY_KEY.get(key);
 
-    if (this.buildMachineId) {
-      if (existingPlacement) {
-        this.selectedKey = key;
-        this.lastMessage = 'Tile is occupied. Pick an empty hex to place.';
-        this.renderWorld();
-        this.publishHudState();
-        return;
-      }
-
-      const buildItem = BUILD_ITEM_BY_MACHINE_ID[this.buildMachineId];
-      if (buildItem && !this.simulation.consumeInventoryItem(buildItem)) {
-        this.lastMessage = `Craft ${buildItem} before placing it.`;
-        this.publishHudState();
-        return;
-      }
-
-      this.placements.push({ q: tile.q, r: tile.r, machineId: this.buildMachineId });
-      this.slotsByKey.set(key, slotsForMachine(this.buildMachineId));
-      this.selectedKey = key;
-      this.lastMessage = `Placed ${MACHINES[this.buildMachineId].name}.`;
-      this.buildMachineId = null;
-      this.renderWorld();
-      this.publishHudState();
-      return;
-    }
-
     this.selectedKey = key;
     if (!existingPlacement && deposit) {
       const depositDef = DEPOSITS[deposit.depositId];
-      if (depositDef.kind === 'fluid') {
-        this.lastMessage = `${depositDef.name} requires a pump.`;
-      } else if (!this.hasStorageController()) {
-        this.lastMessage = 'Place your Mesh Controller before manual mining.';
-      } else {
-        this.simulation.mineItem(depositDef.item, 1);
-        this.lastMessage = `Mined 1 ${depositDef.item} into Network 1.`;
-      }
+      this.lastMessage = depositDef.kind === 'fluid'
+        ? `Selected ${depositDef.name}. Build a pump to extract it.`
+        : `Selected ${depositDef.name}. Use the inspector Mine button to gather it.`;
       this.renderWorld();
       this.publishHudState();
       return;
@@ -209,7 +195,7 @@ export class GameScene extends Phaser.Scene {
     this.publishHudState();
   }
 
-  private startBuild(machineId: MachineId): void {
+  private startBuildDrag(machineId: MachineId, clientX: number, clientY: number): void {
     const buildItem = BUILD_ITEM_BY_MACHINE_ID[machineId];
     if (buildItem && this.simulation.getInventoryCount(buildItem) <= 0) {
       this.lastMessage = `Craft ${buildItem} before placing it.`;
@@ -218,13 +204,81 @@ export class GameScene extends Phaser.Scene {
     }
 
     this.buildMachineId = machineId;
-    this.lastMessage = `Build mode: click an empty tile to place ${MACHINES[machineId].name}.`;
+    this.draggingBuild = true;
+    this.lastMessage = `Dragging ${MACHINES[machineId].name}. Drop it on an empty hex.`;
+    this.updateBuildPreview(clientX, clientY);
+    this.publishHudState();
+  }
+
+  private moveBuildDrag(clientX: number, clientY: number): void {
+    if (!this.draggingBuild) return;
+    this.updateBuildPreview(clientX, clientY);
+  }
+
+  private finishBuildDrag(clientX: number, clientY: number): void {
+    if (!this.draggingBuild || !this.buildMachineId) return;
+
+    const key = this.tileKeyFromClientPoint(clientX, clientY);
+    this.draggingBuild = false;
+    this.buildPreviewKey = null;
+
+    if (!key) {
+      this.lastMessage = 'Build cancelled. Drop buildings on the world area.';
+      this.buildMachineId = null;
+      this.renderWorld();
+      this.publishHudState();
+      return;
+    }
+
+    this.placeBuildMachineAt(key);
+  }
+
+  private placeBuildMachineAt(key: string): void {
+    if (!this.buildMachineId) return;
+
+    const tile = MAP_TILE_BY_KEY.get(key);
+    if (!tile) {
+      this.lastMessage = 'Build cancelled. That tile is outside the generated world.';
+      this.buildMachineId = null;
+      this.renderWorld();
+      this.publishHudState();
+      return;
+    }
+
+    const existingPlacement = this.placements.find((placement) => hexKey(placement) === key);
+    if (existingPlacement) {
+      this.selectedKey = key;
+      this.lastMessage = 'Tile is occupied. Drop the building on an empty hex.';
+      this.buildMachineId = null;
+      this.renderWorld();
+      this.publishHudState();
+      return;
+    }
+
+    const machineId = this.buildMachineId;
+    const buildItem = BUILD_ITEM_BY_MACHINE_ID[machineId];
+    if (buildItem && !this.simulation.consumeInventoryItem(buildItem)) {
+      this.lastMessage = `Craft ${buildItem} before placing it.`;
+      this.buildMachineId = null;
+      this.publishHudState();
+      return;
+    }
+
+    this.placements.push({ q: tile.q, r: tile.r, machineId });
+    this.slotsByKey.set(key, slotsForMachine(machineId));
+    this.selectedKey = key;
+    this.lastMessage = `Placed ${MACHINES[machineId].name}.`;
+    this.buildMachineId = null;
+    this.renderWorld();
     this.publishHudState();
   }
 
   private cancelBuild(): void {
     this.buildMachineId = null;
+    this.buildPreviewKey = null;
+    this.draggingBuild = false;
     this.lastMessage = 'Build mode cancelled.';
+    this.renderWorld();
     this.publishHudState();
   }
 
@@ -242,6 +296,61 @@ export class GameScene extends Phaser.Scene {
     }
 
     this.lastMessage = this.simulation.crankManualGenerator();
+    this.publishHudState();
+  }
+
+  private mineSelectedDeposit(): void {
+    if (!this.selectedKey) return;
+
+    const selectedPlacement = this.placements.find((placement) => hexKey(placement) === this.selectedKey);
+    const deposit = DEPOSIT_BY_KEY.get(this.selectedKey);
+    if (!deposit || selectedPlacement) {
+      this.lastMessage = 'Select a visible deposit first.';
+      this.publishHudState();
+      return;
+    }
+
+    const depositDef = DEPOSITS[deposit.depositId];
+    if (depositDef.kind === 'fluid') {
+      this.lastMessage = `${depositDef.name} requires a pump.`;
+    } else if (!this.hasStorageController()) {
+      this.lastMessage = 'Place your Mesh Controller before manual mining.';
+    } else {
+      this.simulation.mineItem(depositDef.item, 1);
+      this.lastMessage = `Mined 1 ${depositDef.item} into Network 1.`;
+    }
+
+    this.publishHudState();
+  }
+
+  private returnSelectedBuilding(): void {
+    if (!this.selectedKey) return;
+
+    const placementIndex = this.placements.findIndex((placement) => hexKey(placement) === this.selectedKey);
+    if (placementIndex < 0) {
+      this.lastMessage = 'Select a placed building first.';
+      this.publishHudState();
+      return;
+    }
+
+    const placement = this.placements[placementIndex];
+    const buildItem = BUILD_ITEM_BY_MACHINE_ID[placement.machineId];
+    if (!buildItem) {
+      this.lastMessage = `${MACHINES[placement.machineId].name} cannot be returned to storage yet.`;
+      this.publishHudState();
+      return;
+    }
+
+    if (!this.simulation.storeInventoryItem(buildItem, this.placements)) {
+      this.lastMessage = `Not enough ${this.simulation.getSnapshot(this.placements).activeNetworkName} storage space for ${buildItem}.`;
+      this.publishHudState();
+      return;
+    }
+
+    this.placements.splice(placementIndex, 1);
+    this.slotsByKey.delete(this.selectedKey);
+    this.lastMessage = `Returned ${buildItem} to storage.`;
+    this.renderWorld();
     this.publishHudState();
   }
 
@@ -286,10 +395,39 @@ export class GameScene extends Phaser.Scene {
 
   private handleWorldPointerUp(pointer: Phaser.Input.Pointer): void {
     if (this.hudPage !== 'world') return;
+    if (this.draggingBuild) return;
 
     const worldPoint = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
     const axial = this.roundAxial(this.worldToAxial(worldPoint.x, worldPoint.y));
     this.handleTilePointerUp(`${axial.q},${axial.r}`, pointer);
+  }
+
+  private updateBuildPreview(clientX: number, clientY: number): void {
+    const key = this.tileKeyFromClientPoint(clientX, clientY);
+    if (key === this.buildPreviewKey) return;
+
+    this.buildPreviewKey = key;
+    this.renderWorld();
+  }
+
+  private tileKeyFromClientPoint(clientX: number, clientY: number): string | null {
+    const canvasPoint = this.canvasPointFromClient(clientX, clientY);
+    if (!canvasPoint) return null;
+
+    const worldPoint = this.cameras.main.getWorldPoint(canvasPoint.x, canvasPoint.y);
+    const axial = this.roundAxial(this.worldToAxial(worldPoint.x, worldPoint.y));
+    return `${axial.q},${axial.r}`;
+  }
+
+  private canvasPointFromClient(clientX: number, clientY: number): { x: number; y: number } | null {
+    const canvas = this.game.canvas;
+    const rect = canvas.getBoundingClientRect();
+    if (clientX < rect.left || clientX > rect.right || clientY < rect.top || clientY > rect.bottom) return null;
+
+    return {
+      x: ((clientX - rect.left) / rect.width) * canvas.width,
+      y: ((clientY - rect.top) / rect.height) * canvas.height,
+    };
   }
 
   private queueWorldRender(): void {

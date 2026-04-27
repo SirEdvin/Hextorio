@@ -214,7 +214,7 @@ button { font: inherit; }
 }
 
 .resource-dot.power { background: var(--violet); }
-.resource-dot.heat { background: var(--heat); }
+.resource-dot.storage { background: var(--green); }
 .resource-dot.mesh { background: var(--violet); }
 
 .build-readout b {
@@ -368,9 +368,12 @@ button { font: inherit; }
   border-radius: 8px;
   background: #f7eee0;
   color: var(--ink);
-  cursor: pointer;
+  cursor: grab;
   text-align: left;
+  user-select: none;
 }
+
+.machine-card:active { cursor: grabbing; }
 
 .machine-card .machine-glyph {
   grid-row: 1 / 3;
@@ -840,6 +843,27 @@ button { font: inherit; }
   cursor: pointer;
 }
 
+.hud-action.secondary {
+  border-color: var(--rail-line);
+  background: #f7eee0;
+  color: var(--ink-2);
+}
+
+.hud-action:disabled {
+  cursor: not-allowed;
+  opacity: 0.52;
+}
+
+.drag-ghost {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 20;
+  pointer-events: none;
+  opacity: 0.72;
+  box-shadow: 0 16px 28px rgba(44, 37, 29, 0.22);
+}
+
 .hud-status {
   grid-area: status;
   display: flex;
@@ -870,7 +894,7 @@ button { font: inherit; }
 
   .hud-top { flex-wrap: wrap; min-height: 88px; padding: 8px; }
   .tabs { order: 4; width: 100%; margin-left: 0; overflow-x: auto; }
-  .variant-switch, .resource-strip { display: none; }
+  .resource-strip { display: none; }
   .build-panel, .storage-panel { max-height: 210px; border-right: 0; border-top: 1px solid var(--rail-line); }
   .machine-grid { grid-auto-flow: column; grid-auto-columns: 138px; grid-template-columns: none; overflow-x: auto; overflow-y: hidden; }
   .machine-card { min-height: 74px; }

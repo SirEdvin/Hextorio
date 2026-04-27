@@ -17,6 +17,8 @@ export interface FactorySnapshot {
   runningLastTick: number;
   meshChannelsUsed: number;
   meshChannelsCapacity: number;
+  storageSlotsUsed: number;
+  storageSlotsCapacity: number;
   manualCraftQueue: ManualCraftJob[];
   activeNetworkName: string;
   manualGeneratorSeconds: number;
@@ -28,8 +30,12 @@ export interface FactoryStepResult {
   running: number;
 }
 
-const RECIPE_BY_MACHINE = new Map<MachineId, (typeof MACHINE_RECIPES)[number]>();
-MACHINE_RECIPES.forEach((recipe) => RECIPE_BY_MACHINE.set(recipe.machineId, recipe));
+const RECIPES_BY_MACHINE = new Map<MachineId, (typeof MACHINE_RECIPES)[number][]>();
+MACHINE_RECIPES.forEach((recipe) => {
+  const recipes = RECIPES_BY_MACHINE.get(recipe.machineId) ?? [];
+  recipes.push(recipe);
+  RECIPES_BY_MACHINE.set(recipe.machineId, recipes);
+});
 
 export class FactorySimulation {
   private tick = 0;
@@ -89,6 +95,17 @@ export class FactorySimulation {
     return this.consume({ [item]: amount });
   }
 
+  storeInventoryItem(item: string, placements: MachinePlacement[], amount = 1): boolean {
+    if (!this.canStoreInventoryItem(item, placements)) return false;
+    this.produce({ [item]: amount });
+    return true;
+  }
+
+  canStoreInventoryItem(item: string, placements: MachinePlacement[]): boolean {
+    if ((this.inventory[item] ?? 0) > 0) return true;
+    return this.computeStorageSlotsUsed() < this.computeStorageSlotsCapacity(placements);
+  }
+
   startManualRecipe(recipeId: string): string {
     const recipe = MANUAL_RECIPES.find((entry) => entry.id === recipeId);
     if (!recipe) return 'Unknown manual recipe.';
@@ -111,7 +128,9 @@ export class FactorySimulation {
   }
 
   getSnapshot(placements: MachinePlacement[]): FactorySnapshot {
-    const networkNodes = placements.filter((placement) => MACHINES[placement.machineId].family === 'network').length;
+    const meshChannelsCapacity = this.computeMeshChannelsCapacity(placements);
+    const meshChannelsUsed = meshChannelsCapacity === 0 ? 0 : Math.min(this.computeMeshChannelsUsed(placements), meshChannelsCapacity);
+    const storageSlotsCapacity = this.computeStorageSlotsCapacity(placements);
 
     return {
       tick: this.tick,
@@ -121,10 +140,12 @@ export class FactorySimulation {
       powerStored: this.powerStored,
       powerCapacity: this.powerCapacity,
       runningLastTick: this.runningLastTick,
-      meshChannelsUsed: Math.min(networkNodes * 5 + 7, networkNodes * 8 + 8),
-      meshChannelsCapacity: networkNodes * 8 + 8,
+      meshChannelsUsed,
+      meshChannelsCapacity,
+      storageSlotsUsed: this.computeStorageSlotsUsed(),
+      storageSlotsCapacity,
       manualCraftQueue: this.manualCraftQueue.map((job) => ({ ...job })),
-      activeNetworkName: networkNodes > 0 ? 'Network 1' : 'Controller not placed',
+      activeNetworkName: storageSlotsCapacity > 0 ? 'Network 1' : 'No storage network',
       manualGeneratorSeconds: this.manualGeneratorSeconds,
       objectiveComplete: (this.inventory['Low-Level Circuit'] ?? 0) > 0,
     };
@@ -147,18 +168,27 @@ export class FactorySimulation {
 
   private runMachine(placement: MachinePlacement, slots: SlotGrid | undefined): string | null {
     const machine = MACHINES[placement.machineId];
-    const recipe = RECIPE_BY_MACHINE.get(placement.machineId);
-    if (!recipe) return null;
+    const recipes = RECIPES_BY_MACHINE.get(placement.machineId);
+    if (!recipes || recipes.length === 0) return null;
 
     const tier = resolveTier(slots);
     if (machine.power > 0 && tier === 0) return null;
 
+    for (const recipe of recipes) {
+      const result = this.runMachineRecipe(machine.power, recipe, slots);
+      if (result) return result;
+    }
+
+    return null;
+  }
+
+  private runMachineRecipe(power: number, recipe: (typeof MACHINE_RECIPES)[number], slots: SlotGrid | undefined): string | null {
     const parallel = Math.min(3, countHatches(slots, 'parallel'));
     const cycles = 1 + parallel;
     let ranCycles = 0;
 
     for (let cycle = 0; cycle < cycles; cycle += 1) {
-      const powerCost = Math.max(0, machine.power);
+      const powerCost = Math.max(0, power);
       if (powerCost > this.powerStored) break;
       if (!this.has(recipe.inputs)) break;
 
@@ -181,6 +211,31 @@ export class FactorySimulation {
     const crates = placements.filter((placement) => placement.machineId === 'storage').length;
     const expanders = placements.filter((placement) => placement.machineId === 'netcap').length;
     return 2400 + crates * 400 + expanders * 800;
+  }
+
+  private computeMeshChannelsUsed(placements: MachinePlacement[]): number {
+    return placements.filter((placement) => MACHINES[placement.machineId].family !== 'network').length;
+  }
+
+  private computeMeshChannelsCapacity(placements: MachinePlacement[]): number {
+    const controllers = placements.filter((placement) => placement.machineId === 'controller' || placement.machineId === 'netctrl').length;
+    if (controllers === 0) return 0;
+
+    const expanders = placements.filter((placement) => placement.machineId === 'netcap').length;
+    return controllers * 32 + expanders * 16;
+  }
+
+  private computeStorageSlotsUsed(): number {
+    return Object.values(this.inventory).filter((amount) => amount > 0).length;
+  }
+
+  private computeStorageSlotsCapacity(placements: MachinePlacement[]): number {
+    const controllers = placements.filter((placement) => placement.machineId === 'controller' || placement.machineId === 'netctrl').length;
+    if (controllers === 0) return 0;
+
+    const crates = placements.filter((placement) => placement.machineId === 'storage').length;
+    const expanders = placements.filter((placement) => placement.machineId === 'netcap').length;
+    return 32 + crates * 24 + expanders * 16;
   }
 
   private has(cost: Inventory | undefined): boolean {

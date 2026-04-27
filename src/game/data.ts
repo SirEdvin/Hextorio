@@ -70,6 +70,18 @@ export interface MachinePlacement extends AxialCoord {
 export type SlotGrid = Record<EdgeId, HatchTypeId[]>;
 export type Inventory = Record<string, number>;
 export type RecipeCategory = 'Material' | 'Component' | 'Machine' | 'Logistics' | 'Objective';
+export type MaterialForm = 'raw' | 'ore' | 'dust' | 'ingot' | 'plate' | 'rod' | 'screw' | 'wire' | 'pipe' | 'polished';
+
+export interface MaterialSetDef {
+  kind: 'material-set';
+  id: string;
+  name: string;
+  short: string;
+  type: 'metal' | 'crystal';
+  tier: number;
+  forms: MaterialForm[];
+  tags?: string[];
+}
 
 export interface MaterialDef {
   id: string;
@@ -99,10 +111,172 @@ export interface MachineRecipeDef {
   message: string;
 }
 
-export const MATERIALS = materialData as unknown as MaterialDef[];
+type MaterialSourceDef = MaterialDef | MaterialSetDef;
+
+const MATERIAL_DEFINITIONS = materialData as unknown as MaterialSourceDef[];
+const MATERIAL_SETS = MATERIAL_DEFINITIONS.filter(isMaterialSet);
+
+export const MATERIALS = expandMaterials(MATERIAL_DEFINITIONS);
 export const MATERIAL_BY_NAME = Object.fromEntries(MATERIALS.map((material) => [material.name, material])) as Record<string, MaterialDef>;
-export const MANUAL_RECIPES = manualRecipeData as unknown as ManualRecipeDef[];
-export const MACHINE_RECIPES = machineRecipeData as unknown as MachineRecipeDef[];
+export const MANUAL_RECIPES = mergeRecipes(generateManualMaterialRecipes(MATERIAL_SETS), manualRecipeData as unknown as ManualRecipeDef[]);
+export const MACHINE_RECIPES = mergeRecipes(generateMachineMaterialRecipes(MATERIAL_SETS), machineRecipeData as unknown as MachineRecipeDef[]);
+
+const FORM_SHORT: Record<MaterialForm, string> = {
+  raw: '',
+  ore: 'O',
+  dust: 'D',
+  ingot: 'I',
+  plate: 'P',
+  rod: 'R',
+  screw: 'S',
+  wire: 'W',
+  pipe: 'PI',
+  polished: 'P',
+};
+
+function isMaterialSet(definition: MaterialSourceDef): definition is MaterialSetDef {
+  return (definition as MaterialSetDef).kind === 'material-set';
+}
+
+function expandMaterials(definitions: MaterialSourceDef[]): MaterialDef[] {
+  return definitions.flatMap((definition) => {
+    if (!isMaterialSet(definition)) return [definition];
+    return definition.forms.map((form) => materialForForm(definition, form));
+  });
+}
+
+function materialForForm(set: MaterialSetDef, form: MaterialForm): MaterialDef {
+  return {
+    id: form === 'raw' ? set.id : `${set.id}_${form}`,
+    name: materialName(set, form),
+    short: `${set.short}${FORM_SHORT[form]}`,
+    type: form === 'raw' ? set.type : form === 'polished' ? 'component' : form,
+    tier: set.tier,
+    base: set.id,
+    tags: set.tags,
+  };
+}
+
+function materialName(set: MaterialSetDef, form: MaterialForm): string {
+  if (form === 'raw') return set.name;
+  if (form === 'polished') return `Polished ${set.name}`;
+  return `${set.name} ${titleCase(form)}`;
+}
+
+function generateManualMaterialRecipes(sets: MaterialSetDef[]): ManualRecipeDef[] {
+  return sets.flatMap((set) => {
+    if (set.tier > 0) return [];
+    if (set.type === 'metal') return generateManualMetalRecipes(set);
+    return generateManualCrystalRecipes(set);
+  });
+}
+
+function generateManualMetalRecipes(set: MaterialSetDef): ManualRecipeDef[] {
+  const recipes: ManualRecipeDef[] = [];
+
+  if (hasForms(set, 'ore', 'ingot')) {
+    recipes.push(manualRecipe(`${set.id}_manual_smelting`, `Smelt ${set.name} Ingot`, 'Material', 4, materialName(set, 'ore'), 1, materialName(set, 'ingot'), 1));
+  }
+
+  if (hasForms(set, 'ingot', 'plate')) {
+    recipes.push(manualRecipe(`${set.id}_manual_plate`, `Hammer ${set.name} Plate`, 'Material', 5, materialName(set, 'ingot'), 1, materialName(set, 'plate'), 1));
+  }
+
+  if (hasForms(set, 'ingot', 'rod')) {
+    recipes.push(manualRecipe(`${set.id}_manual_rod`, `File ${set.name} Rod`, 'Component', 4, materialName(set, 'ingot'), 1, materialName(set, 'rod'), 2));
+  }
+
+  if (hasForms(set, 'rod', 'screw')) {
+    recipes.push(manualRecipe(`${set.id}_manual_screw`, `Cut ${set.name} Screws`, 'Component', 3, materialName(set, 'rod'), 1, materialName(set, 'screw'), 4));
+  }
+
+  if (hasForms(set, 'plate', 'wire')) {
+    recipes.push(manualRecipe(`${set.id}_manual_wire`, `Draw ${set.name} Wire`, 'Component', 5, materialName(set, 'plate'), 1, materialName(set, 'wire'), 2));
+  }
+
+  if (hasForms(set, 'plate', 'pipe')) {
+    recipes.push(manualRecipe(`${set.id}_manual_pipe`, `Bend ${set.name} Pipe`, 'Component', 5, materialName(set, 'plate'), 2, materialName(set, 'pipe'), 1));
+  }
+
+  return recipes;
+}
+
+function generateManualCrystalRecipes(set: MaterialSetDef): ManualRecipeDef[] {
+  if (!hasForms(set, 'raw', 'polished')) return [];
+  return [manualRecipe(`${set.id}_manual_polished`, `Polish ${set.name}`, 'Component', 6, materialName(set, 'raw'), 1, materialName(set, 'polished'), 1)];
+}
+
+function generateMachineMaterialRecipes(sets: MaterialSetDef[]): MachineRecipeDef[] {
+  return sets.flatMap((set) => {
+    if (set.type === 'metal') return generateMachineMetalRecipes(set);
+    return generateMachineCrystalRecipes(set);
+  });
+}
+
+function generateMachineMetalRecipes(set: MaterialSetDef): MachineRecipeDef[] {
+  const recipes: MachineRecipeDef[] = [];
+
+  if (hasForms(set, 'ore', 'dust')) {
+    recipes.push(machineRecipe(`${set.id}_macerate_ore`, 'macerator', materialName(set, 'ore'), 1, materialName(set, 'dust'), 2, `Macerator ground ${set.name.toLowerCase()} ore.`));
+  }
+
+  if (hasForms(set, 'dust', 'ingot')) {
+    recipes.push(machineRecipe(`${set.id}_smelt_dust`, 'smelter', materialName(set, 'dust'), 1, materialName(set, 'ingot'), 1, `Smelter cast ${set.name.toLowerCase()} ingots.`));
+  }
+
+  if (hasForms(set, 'ore', 'ingot')) {
+    recipes.push(machineRecipe(`${set.id}_smelt_ore`, 'smelter', materialName(set, 'ore'), 1, materialName(set, 'ingot'), 1, `Smelter reduced ${set.name.toLowerCase()} ore.`));
+  }
+
+  if (hasForms(set, 'ingot', 'plate')) {
+    recipes.push(machineRecipe(`${set.id}_bend_plate`, 'bender', materialName(set, 'ingot'), 1, materialName(set, 'plate'), 1, `Bender formed ${set.name.toLowerCase()} plates.`));
+    recipes.push(machineRecipe(`${set.id}_roll_plate`, 'rolling', materialName(set, 'ingot'), 1, materialName(set, 'plate'), 2, `Rolling mill pressed ${set.name.toLowerCase()} plates.`));
+  }
+
+  return recipes;
+}
+
+function generateMachineCrystalRecipes(set: MaterialSetDef): MachineRecipeDef[] {
+  if (!hasForms(set, 'raw', 'dust')) return [];
+  return [machineRecipe(`${set.id}_macerate_crystal`, 'macerator', materialName(set, 'raw'), 1, materialName(set, 'dust'), 1, `Macerator powdered ${set.name.toLowerCase()}.`)];
+}
+
+function manualRecipe(
+  id: string,
+  name: string,
+  category: RecipeCategory,
+  seconds: number,
+  input: string,
+  inputAmount: number,
+  output: string,
+  outputAmount: number,
+): ManualRecipeDef {
+  return { id, name, tier: 0, seconds, category, inputs: { [input]: inputAmount }, outputs: { [output]: outputAmount } };
+}
+
+function machineRecipe(
+  id: string,
+  machineId: MachineId,
+  input: string,
+  inputAmount: number,
+  output: string,
+  outputAmount: number,
+  message: string,
+): MachineRecipeDef {
+  return { id, machineId, inputs: { [input]: inputAmount }, outputs: { [output]: outputAmount }, message };
+}
+
+function hasForms(set: MaterialSetDef, ...forms: MaterialForm[]): boolean {
+  return forms.every((form) => set.forms.includes(form));
+}
+
+function mergeRecipes<T extends { id: string }>(generated: T[], authored: T[]): T[] {
+  return [...new Map([...generated, ...authored].map((recipe) => [recipe.id, recipe])).values()];
+}
+
+function titleCase(value: string): string {
+  return value[0].toUpperCase() + value.slice(1);
+}
 
 export const EDGES: { id: EdgeId; label: string; angle: number }[] = [
   { id: 'N', label: 'North', angle: 0 },

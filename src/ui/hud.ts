@@ -21,6 +21,8 @@ export interface HudState {
   powerCapacity: number;
   meshChannelsUsed: number;
   meshChannelsCapacity: number;
+  storageSlotsUsed: number;
+  storageSlotsCapacity: number;
   tick: number;
   runningLastTick: number;
   placementsCount: number;
@@ -33,10 +35,14 @@ export interface HudState {
 }
 
 interface HudCallbacks {
-  pickMachine(machineId: MachineId): void;
+  startBuildDrag(machineId: MachineId, clientX: number, clientY: number): void;
+  moveBuildDrag(clientX: number, clientY: number): void;
+  finishBuildDrag(clientX: number, clientY: number): void;
   cancelBuild(): void;
   centerCamera(): void;
   startCraft(recipeId: string): void;
+  mineSelectedDeposit(): void;
+  returnSelectedBuilding(): void;
   crankManualGenerator(): void;
   pageChanged(page: HudPage): void;
 }
@@ -46,6 +52,7 @@ export type HudPage = 'world' | 'crafting';
 export class HudController {
   private activePage: HudPage = 'world';
   private lastState?: HudState;
+  private dragGhost?: HTMLElement;
 
   constructor(
     private readonly root: HTMLElement,
@@ -77,20 +84,63 @@ export class HudController {
     });
 
     this.root.querySelectorAll<HTMLButtonElement>('[data-build]').forEach((button) => {
-      button.addEventListener('click', () => this.callbacks.pickMachine(button.dataset.build as MachineId));
+      button.addEventListener('pointerdown', (event) => this.beginBuildDrag(button, button.dataset.build as MachineId, event));
     });
 
     this.root.querySelector<HTMLButtonElement>('[data-cancel-build]')?.addEventListener('click', () => this.callbacks.cancelBuild());
     this.root.querySelector<HTMLButtonElement>('[data-center-camera]')?.addEventListener('click', () => this.callbacks.centerCamera());
+    this.root.querySelector<HTMLButtonElement>('[data-mine-deposit]')?.addEventListener('click', () => this.callbacks.mineSelectedDeposit());
+    this.root.querySelector<HTMLButtonElement>('[data-return-building]')?.addEventListener('click', () => this.callbacks.returnSelectedBuilding());
     this.root.querySelectorAll<HTMLButtonElement>('[data-craft]').forEach((button) => {
       button.addEventListener('click', () => this.callbacks.startCraft(button.dataset.craft ?? ''));
     });
     this.root.querySelector<HTMLButtonElement>('[data-crank-generator]')?.addEventListener('click', () => this.callbacks.crankManualGenerator());
   }
 
+  private beginBuildDrag(source: HTMLElement, machineId: MachineId, event: PointerEvent): void {
+    if (event.button !== 0) return;
+
+    event.preventDefault();
+    this.removeDragGhost();
+
+    this.dragGhost = source.cloneNode(true) as HTMLElement;
+    this.dragGhost.classList.add('drag-ghost');
+    this.dragGhost.style.width = `${source.getBoundingClientRect().width}px`;
+    document.body.appendChild(this.dragGhost);
+    this.moveDragGhost(event.clientX, event.clientY);
+
+    const handleMove = (moveEvent: PointerEvent) => {
+      this.moveDragGhost(moveEvent.clientX, moveEvent.clientY);
+      this.callbacks.moveBuildDrag(moveEvent.clientX, moveEvent.clientY);
+    };
+    const handleUp = (upEvent: PointerEvent) => {
+      document.removeEventListener('pointermove', handleMove);
+      document.removeEventListener('pointerup', handleUp);
+      this.removeDragGhost();
+      this.callbacks.finishBuildDrag(upEvent.clientX, upEvent.clientY);
+    };
+
+    document.addEventListener('pointermove', handleMove);
+    document.addEventListener('pointerup', handleUp);
+    this.callbacks.startBuildDrag(machineId, event.clientX, event.clientY);
+  }
+
+  private moveDragGhost(clientX: number, clientY: number): void {
+    if (!this.dragGhost) return;
+    this.dragGhost.style.transform = `translate(${clientX + 14}px, ${clientY + 14}px)`;
+  }
+
+  private removeDragGhost(): void {
+    this.dragGhost?.remove();
+    this.dragGhost = undefined;
+  }
+
   private renderTopbar(state: HudState): string {
     const powerPercent = Math.round((state.powerStored / Math.max(1, state.powerCapacity)) * 100);
-    const build = state.buildMachineId ? MACHINES[state.buildMachineId].name : 'None';
+    const powerText = state.powerCapacity > 0 ? `${Math.round(state.powerStored)} / ${state.powerCapacity} EU` : 'offline';
+    const storageText = state.storageSlotsCapacity > 0 ? `${state.storageSlotsUsed}/${state.storageSlotsCapacity} stacks` : 'controller needed';
+    const meshText = state.meshChannelsCapacity > 0 ? `${state.meshChannelsUsed}/${state.meshChannelsCapacity} channels` : 'offline';
+    const build = state.buildMachineId ? `Placing ${MACHINES[state.buildMachineId].name}` : 'Drag buildings from Build';
 
     return `
       <header class="hud-top">
@@ -106,13 +156,12 @@ export class HudController {
           <button class="tab" type="button" disabled>Mesh</button>
         </nav>
         <div class="topbar-spacer"></div>
-        <div class="variant-switch"><span class="active">Cozy</span><span>Phaser 3</span></div>
         <div class="resource-strip">
-          <span class="resource"><i class="resource-dot power"></i>Power <b>${Math.round(state.powerStored)} / ${state.powerCapacity}</b><em style="--value:${powerPercent}%"></em></span>
-          <span class="resource"><i class="resource-dot heat"></i>Heat <b>62%</b></span>
-          <span class="resource"><i class="resource-dot mesh"></i>${escapeHtml(state.activeNetworkName)} <b>${state.meshChannelsUsed}/${state.meshChannelsCapacity}</b></span>
+          <span class="resource"><i class="resource-dot power"></i>Power <b>${escapeHtml(powerText)}</b><em style="--value:${powerPercent}%"></em></span>
+          <span class="resource"><i class="resource-dot storage"></i>Storage <b>${escapeHtml(storageText)}</b></span>
+          <span class="resource"><i class="resource-dot mesh"></i>${escapeHtml(state.activeNetworkName)} <b>${escapeHtml(meshText)}</b></span>
         </div>
-        <span class="build-readout">Build <b>${escapeHtml(build)}</b></span>
+        <span class="build-readout"><b>${escapeHtml(build)}</b></span>
         <button class="hud-button" data-center-camera type="button">Center</button>
         ${state.buildMachineId ? '<button class="hud-button warm" data-cancel-build type="button">Cancel build</button>' : ''}
       </header>
@@ -135,7 +184,7 @@ export class HudController {
         <button class="machine-card${active}" data-build="${machineId}" type="button">
           <span class="machine-glyph ${machine.family}"></span>
           <strong>${escapeHtml(machine.name)}</strong>
-          <small>${escapeHtml(machine.tierLabel)} | ${buildItem ? `${count} stored` : 'locked'}</small>
+          <small>${escapeHtml(machine.tierLabel)} | ${buildItem ? `${count} stored | drag to place` : 'locked'}</small>
         </button>
       `;
     }).join('');
@@ -182,6 +231,9 @@ export class HudController {
     if (state.selectedDeposit) {
       const deposit = DEPOSITS[state.selectedDeposit.depositId];
       const terrain = state.selectedTile ? TERRAINS[state.selectedTile.terrain] : undefined;
+      const mineButton = deposit.kind === 'fluid'
+        ? '<button class="hud-action" type="button" disabled>Requires Pump</button>'
+        : `<button class="hud-action" data-mine-deposit type="button">Mine 1 ${escapeHtml(deposit.item)}</button>`;
       return `
         <aside class="hud-panel inspector-panel">
           <div class="panel-title"><span>${escapeHtml(deposit.name)}</span><em>${escapeHtml(state.selectedKey ?? '')}</em></div>
@@ -189,7 +241,8 @@ export class HudController {
             <span class="deposit-chip ${deposit.kind}"></span>
             <div><strong>${escapeHtml(deposit.kind)}</strong><p>Richness ${state.selectedDeposit.richness}/3 on ${terrain ? escapeHtml(terrain.name) : 'unknown'} terrain.</p></div>
           </div>
-          <p class="muted">${deposit.kind === 'fluid' ? 'Build a pump to extract this fluid.' : 'Click to manually mine one item, or place a miner later.'}</p>
+          <p class="muted">${deposit.kind === 'fluid' ? 'Build a pump on this deposit to extract fluid.' : 'Manual mining is explicit so selection never consumes the tile.'}</p>
+          ${mineButton}
         </aside>
       `;
     }
@@ -198,7 +251,7 @@ export class HudController {
     return `
       <aside class="hud-panel inspector-panel">
         <div class="panel-title"><span>Selection</span><em>${escapeHtml(state.selectedKey ?? 'none')}</em></div>
-        <p class="muted">${terrain ? `Empty ${escapeHtml(terrain.name)} tile. Pick a machine and click here to place it.` : 'Click a tile or machine to inspect it.'}</p>
+        <p class="muted">${terrain ? `Empty ${escapeHtml(terrain.name)} tile. Drag a stored building here to place it.` : 'Click a tile or machine to inspect it.'}</p>
       </aside>
     `;
   }
@@ -210,6 +263,7 @@ export class HudController {
     const slots = state.slots;
     const hatchCount = slots ? EDGES.reduce((total, edge) => total + slots[edge.id].filter((slot) => slot !== 'empty').length, 0) : 0;
     const fixedHatches = machine.id === 'controller';
+    const buildItem = BUILD_ITEM_BY_MACHINE_ID[machine.id];
 
     return `
       <aside class="hud-panel inspector-panel">
@@ -223,6 +277,7 @@ export class HudController {
         </div>
         <div class="metric-row"><span>Power</span><b>${renderPowerText(machine.power)}</b></div>
         ${machine.id === 'manual_generator' ? `<button class="hud-action" data-crank-generator type="button">Crank generator (${state.manualGeneratorSeconds}s buffered)</button>` : ''}
+        ${buildItem ? `<button class="hud-action secondary" data-return-building type="button">Return ${escapeHtml(buildItem)} to storage</button>` : ''}
         <div class="metric-row"><span>${fixedHatches ? 'Fixed Hatches' : 'Hatches'}</span><b>${fixedHatches ? `${hatchCount} built-in` : `${hatchCount} / 18 installed`}</b></div>
         <div class="slot-list">${this.renderSlots(slots)}</div>
       </aside>
@@ -302,9 +357,8 @@ export class HudController {
   private renderStatusbar(state: HudState): string {
     return `
       <footer class="hud-status">
-        <span>tick <b>${state.tick}</b></span>
-        <span>running <b>${state.runningLastTick}</b></span>
         <span>objective <b>${state.objectiveComplete ? 'low circuit complete' : 'craft low-level circuit'}</b></span>
+        <span>storage <b>${state.storageSlotsCapacity > 0 ? `${state.storageSlotsUsed}/${state.storageSlotsCapacity}` : 'offline'}</b></span>
         <span>${escapeHtml(state.message)}</span>
       </footer>
     `;
