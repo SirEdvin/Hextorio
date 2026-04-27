@@ -52,7 +52,7 @@ const TIER_LEDS: Record<number, number> = {
 
 type Point = { x: number; y: number };
 
-export function drawHexTile(graphics: Phaser.GameObjects.Graphics, x: number, y: number, terrain: TerrainDef, selected: boolean): void {
+export function drawHexTile(graphics: Phaser.GameObjects.Graphics, x: number, y: number, terrain: TerrainDef): void {
   const points = hexCorners(x, y, WORLD_HEX_SIZE, WORLD_TILT);
   fillPolygon(graphics, points, terrain.base, 1, terrain.edge, 1.15, 0.92);
 
@@ -65,25 +65,26 @@ export function drawHexTile(graphics: Phaser.GameObjects.Graphics, x: number, y:
   graphics.strokePath();
 
   drawTerrainDetails(graphics, x, y, terrain);
+}
 
-  if (selected) {
-    strokeHex(graphics, x, y, WORLD_HEX_SIZE + 4, COLORS.cyan, 2.4, 0.95);
-    strokeHex(graphics, x, y, WORLD_HEX_SIZE + 8, COLORS.cyanGlow, 7, 0.18);
-  }
+export function drawHexSelection(graphics: Phaser.GameObjects.Graphics, x: number, y: number): void {
+  strokeHex(graphics, x, y, WORLD_HEX_SIZE - 4, COLORS.cyanGlow, 5, 0.2);
+  strokeHex(graphics, x, y, WORLD_HEX_SIZE - 2, COLORS.cyan, 2.2, 0.95);
 }
 
 export function drawDeposit(graphics: Phaser.GameObjects.Graphics, x: number, y: number, placement: DepositPlacement): void {
   const deposit = DEPOSITS[placement.depositId];
-  graphics.fillStyle(COLORS.shadow, 0.24);
-  graphics.fillEllipse(x, y + 30, 50, 11);
-
-  if (deposit.kind === 'crystal') {
-    drawCrystalDeposit(graphics, x, y, deposit, placement.richness);
-    return;
-  }
 
   if (deposit.kind === 'fluid') {
     drawFluidDeposit(graphics, x, y, deposit, placement.richness);
+    return;
+  }
+
+  graphics.fillStyle(COLORS.shadow, 0.22);
+  graphics.fillEllipse(x, y + 18, 46, 9);
+
+  if (deposit.kind === 'crystal') {
+    drawCrystalDeposit(graphics, x, y, deposit, placement.richness);
     return;
   }
 

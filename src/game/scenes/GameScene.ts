@@ -17,7 +17,7 @@ import {
 } from '../data';
 import { FactorySimulation } from '../systems/factory';
 import { hexKey, hexToPixel, isoProject } from '../hex';
-import { drawDeposit, drawHexTile, drawMachine, WORLD_HEX_SIZE, WORLD_TILT } from '../rendering/worldRenderer';
+import { drawDeposit, drawHexSelection, drawHexTile, drawMachine, WORLD_HEX_SIZE, WORLD_TILT } from '../rendering/worldRenderer';
 import { HudController } from '../../ui/hud';
 
 interface PositionedTile extends MapTile {
@@ -85,8 +85,10 @@ export class GameScene extends Phaser.Scene {
 
     const ground = this.add.graphics();
     sortedTiles.forEach((tile) => {
-      drawHexTile(ground, tile.x, tile.y, TERRAINS[tile.terrain], hexKey(tile) === this.selectedKey);
+      drawHexTile(ground, tile.x, tile.y, TERRAINS[tile.terrain]);
     });
+    const selectedTile = sortedTiles.find((tile) => hexKey(tile) === this.selectedKey);
+    if (selectedTile) drawHexSelection(ground, selectedTile.x, selectedTile.y);
     this.worldLayer.add(ground);
 
     sortedTiles.forEach((tile) => {
@@ -101,7 +103,7 @@ export class GameScene extends Phaser.Scene {
       const key = hexKey(tile);
       const deposit = depositByKey.get(key);
       if (!deposit || placementByKey.has(key)) return;
-      drawDeposit(deposits, tile.x, tile.y - 10, deposit);
+      drawDeposit(deposits, tile.x, tile.y, deposit);
     });
     this.worldLayer.add(deposits);
 
