@@ -100,9 +100,9 @@ The active engine direction is Phaser 3. The game is fundamentally 2D/isometric 
 - Item and fluid hatches can be filtered by the player. Output insertion only succeeds when the output matches the hatch filter, or when the hatch has no filter.
 - Machines fill matching hatches in deterministic edge order: N, NE, SE, S, SW, NW, then by slot index on that edge.
 - Hatch types include item input, item output, fluid input, fluid output, mesh link, mesh pattern, energy input, energy output, parallel, and upgrade.
-- Storage Containers have fixed item input and item output hatches on every edge, store items internally, and accept at most five distinct stored item types.
-- Storage Tanks have fixed fluid input and fluid output hatches on every edge, store fluids internally, and accept at most five distinct stored fluid types.
-- Battery Buffers have fixed energy input and energy output hatches on every edge and store EU internally.
+- Storage Containers have four fixed item ports: two item inputs and two item outputs. They store items internally and accept at most five distinct stored item types.
+- Storage Tanks have four fixed fluid ports: two fluid inputs and two fluid outputs. They store fluids internally and accept at most five distinct stored fluid types.
+- Battery Buffers have four fixed energy ports: two energy inputs and two energy outputs. They store EU internally.
 - Fixed hatches on Storage Containers, Storage Tanks, and Battery Buffers are connection ports, not buffer storage; their internal machine buffer is the source of truth.
 - Machine definitions should not expose MK-style tier labels; recipe access, power limits, and throughput should come from machine behavior and installed hatch/tooling constraints.
 
@@ -228,7 +228,7 @@ These are initial working recipes for the first objective. They can be rebalance
 
 - Mesh is the AE2-inspired logistics layer.
 - Mesh controller is the brain of the network.
-- Mesh controllers have built-in Q-Net link hatches on every side so cables can connect from any adjacent hex edge.
+- Mesh controllers have six built-in Q-Net link hatches, one on every side, so cables can connect from any adjacent hex edge.
 - Mesh controller Q-Net link hatches are fixed and cannot be removed or replaced by the player.
 - Mesh controllers do not require power to function.
 - Storage controller indexes and routes storage requests.

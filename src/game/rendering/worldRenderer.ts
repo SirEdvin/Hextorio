@@ -497,6 +497,7 @@ function drawHatchRing(graphics: Phaser.GameObjects.Graphics, x: number, y: numb
 }
 
 function slotOffsets(count: number): number[] {
+  if (count <= 0) return [];
   if (count <= 1) return [0];
   if (count === 2) return [-0.55, 0.55];
   return [-1, 0, 1];

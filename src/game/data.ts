@@ -421,9 +421,9 @@ export const MACHINES: Record<MachineId, MachineDef> = {
   controller: { id: 'controller', name: 'Mesh Controller', power: 0, family: 'network', description: 'Brain of a Hextorio Mesh network.' },
   netctrl: { id: 'netctrl', name: 'Storage Controller', power: 16, family: 'network', description: 'Indexes and routes mesh storage.' },
   netcap: { id: 'netcap', name: 'Capacity Expander', power: 8, family: 'network', description: 'Adds channels and drive capacity.' },
-  storage: { id: 'storage', name: 'Storage Container', power: 0, family: 'logistics', description: 'Stores up to five different item types with fixed item hatches.' },
-  storage_tank: { id: 'storage_tank', name: 'Storage Tank', power: 0, family: 'fluid', description: 'Stores up to five different fluids with fixed fluid hatches.' },
-  battery_buffer: { id: 'battery_buffer', name: 'Battery Buffer', power: 0, family: 'power', description: 'Buffers energy with fixed input and output hatches.' },
+  storage: { id: 'storage', name: 'Storage Container', power: 0, family: 'logistics', description: 'Stores up to five different item types with two fixed item inputs and two fixed item outputs.' },
+  storage_tank: { id: 'storage_tank', name: 'Storage Tank', power: 0, family: 'fluid', description: 'Stores up to five different fluids with two fixed fluid inputs and two fixed fluid outputs.' },
+  battery_buffer: { id: 'battery_buffer', name: 'Battery Buffer', power: 0, family: 'power', description: 'Buffers energy with two fixed energy inputs and two fixed energy outputs.' },
   turbine: { id: 'turbine', name: 'Steam Turbine', power: -32, family: 'power', description: 'Burns water and coal into steady steam power.' },
 };
 
@@ -499,9 +499,9 @@ const MESH_CONTROLLER_SLOTS: SlotGrid = {
   NW: ['me_link'],
 };
 
-const ITEM_STORAGE_SLOTS: SlotGrid = fixedSideSlots('item_in', 'item_out');
-const FLUID_STORAGE_SLOTS: SlotGrid = fixedSideSlots('fluid_in', 'fluid_out');
-const BATTERY_BUFFER_SLOTS: SlotGrid = fixedSideSlots('energy_in', 'energy_out');
+const ITEM_STORAGE_SLOTS: SlotGrid = fixedFourPortSlots('item_in', 'item_out');
+const FLUID_STORAGE_SLOTS: SlotGrid = fixedFourPortSlots('fluid_in', 'fluid_out');
+const BATTERY_BUFFER_SLOTS: SlotGrid = fixedFourPortSlots('energy_in', 'energy_out');
 
 export const DEFAULT_SLOTS: Partial<Record<MachineId, SlotGrid>> = {
   controller: MESH_CONTROLLER_SLOTS,
@@ -532,14 +532,14 @@ export function createEmptySlots(): SlotGrid {
   };
 }
 
-function fixedSideSlots(input: HatchTypeId, output: HatchTypeId): SlotGrid {
+function fixedFourPortSlots(input: HatchTypeId, output: HatchTypeId): SlotGrid {
   return {
-    N: [input, output],
-    NE: [input, output],
-    SE: [input, output],
-    S: [input, output],
-    SW: [input, output],
-    NW: [input, output],
+    N: [input],
+    NE: [input],
+    SE: [],
+    S: [output],
+    SW: [output],
+    NW: [],
   };
 }
 
