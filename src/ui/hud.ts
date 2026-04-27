@@ -232,10 +232,24 @@ export class HudController {
 
   private renderManualCrafting(state: HudState): string {
     const inventory = new Map(state.inventory);
-    const activeJob = state.manualCraftQueue[0];
-    const queue = activeJob
-      ? `<div class="craft-queue"><b>${escapeHtml(activeJob.name)}</b><span>${activeJob.remainingSeconds}s / ${activeJob.totalSeconds}s</span></div>`
-      : '<div class="craft-queue empty">No active craft.</div>';
+    const queue = state.manualCraftQueue.length > 0
+      ? `
+        <section class="craft-queue-panel">
+          <div class="queue-heading"><span>Active Craft Queue</span><em>${state.manualCraftQueue.length} jobs</em></div>
+          <div class="craft-queue-list">
+            ${state.manualCraftQueue.map((job, index) => {
+              const progress = Math.round(((job.totalSeconds - job.remainingSeconds) / Math.max(1, job.totalSeconds)) * 100);
+              return `
+                <div class="craft-queue ${index === 0 ? 'active' : ''}" style="--progress:${progress}%">
+                  <b>${escapeHtml(job.name)}</b>
+                  <span>${index === 0 ? `${job.remainingSeconds}s / ${job.totalSeconds}s` : `Waiting · ${job.totalSeconds}s`}</span>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </section>
+      `
+      : '<section class="craft-queue-panel"><div class="craft-queue empty">No active craft. Pick a recipe below to queue it.</div></section>';
 
     const recipes = state.manualRecipes.map((recipe) => {
       const affordable = canAfford(recipe, inventory);
@@ -246,6 +260,7 @@ export class HudController {
           <strong>${escapeHtml(recipe.name)}</strong>
           <small>${escapeHtml(outputs)}</small>
           <em>${escapeHtml(inputs)} · ${recipe.seconds}s</em>
+          <span>Queue</span>
         </button>
       `;
     }).join('');
