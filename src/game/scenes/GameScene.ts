@@ -15,7 +15,6 @@ import {
   type MachinePlacement,
   type MapTile,
   type SlotGrid,
-  type TerrainId,
 } from '../data';
 import { FactorySimulation } from '../systems/factory';
 import { hexKey, hexToPixel, isoProject } from '../hex';
@@ -26,6 +25,27 @@ interface PositionedTile extends MapTile {
   x: number;
   y: number;
 }
+
+interface ViewWindow {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+  minQ: number;
+  maxQ: number;
+  minR: number;
+  maxR: number;
+}
+
+interface TerrainChunkTexture {
+  key: string;
+  x: number;
+  y: number;
+  lastUsed: number;
+}
+
+const TERRAIN_CHUNK_SIZE = 12;
+const MAX_TERRAIN_CHUNK_TEXTURES = 160;
 
 export class GameScene extends Phaser.Scene {
   private worldLayer?: Phaser.GameObjects.Container;
@@ -40,7 +60,9 @@ export class GameScene extends Phaser.Scene {
   private pointerDownAt: Phaser.Math.Vector2 | null = null;
   private cameraScrollAt: Phaser.Math.Vector2 | null = null;
   private renderQueued = false;
-  private readonly terrainTextureById = new Map<TerrainId, string>();
+  private renderSerial = 0;
+  private renderedWindow?: ViewWindow;
+  private readonly terrainChunkTextures = new Map<string, TerrainChunkTexture>();
 
   constructor() {
     super('GameScene');
@@ -64,7 +86,6 @@ export class GameScene extends Phaser.Scene {
     });
 
     this.input.mouse?.disableContextMenu();
-    this.createTerrainTextures();
     this.setupCameraControls();
     this.setCameraBounds();
     this.centerCamera(false);
@@ -85,17 +106,24 @@ export class GameScene extends Phaser.Scene {
     this.worldLayer?.destroy(true);
     this.worldLayer = this.add.container(0, 0);
 
-    const positionedTiles = this.getPositionedTiles();
+    const viewWindow = this.getViewWindow();
+    this.renderedWindow = viewWindow;
+    this.renderSerial += 1;
+    const positionedTiles = this.getPositionedTiles(viewWindow);
     const placementByKey = new Map(this.placements.map((placement) => [hexKey(placement), placement]));
     const sortedTiles = [...positionedTiles].sort((a, b) => a.y - b.y || a.r - b.r);
 
     const ground = this.add.container(0, 0);
-    sortedTiles.forEach((tile) => {
-      const textureKey = this.terrainTextureById.get(tile.terrain);
-      if (!textureKey) return;
-      ground.add(this.add.image(tile.x, tile.y, textureKey));
+    const visibleChunkKeys = new Set<string>();
+    this.getVisibleTerrainChunks(viewWindow).forEach(({ chunkQ, chunkR }) => {
+      const chunk = this.getTerrainChunkTexture(chunkQ, chunkR);
+      if (!chunk) return;
+      chunk.lastUsed = this.renderSerial;
+      visibleChunkKeys.add(chunk.key);
+      ground.add(this.add.image(chunk.x, chunk.y, chunk.key).setOrigin(0, 0));
     });
     this.worldLayer.add(ground);
+    this.evictTerrainChunkTextures(visibleChunkKeys);
 
     const selection = this.add.graphics();
     const selectedTile = sortedTiles.find((tile) => hexKey(tile) === this.selectedKey);
@@ -237,6 +265,7 @@ export class GameScene extends Phaser.Scene {
       if (Math.abs(dx) + Math.abs(dy) < 5) return;
       camera.scrollX = this.cameraScrollAt.x - dx / camera.zoom;
       camera.scrollY = this.cameraScrollAt.y - dy / camera.zoom;
+      if (this.needsViewportRefresh()) this.queueWorldRender();
     });
 
     this.input.on('pointerup', (pointer: Phaser.Input.Pointer) => {
@@ -253,22 +282,6 @@ export class GameScene extends Phaser.Scene {
   private wasDragged(pointer: Phaser.Input.Pointer): boolean {
     if (!this.pointerDownAt) return false;
     return Math.abs(pointer.x - this.pointerDownAt.x) + Math.abs(pointer.y - this.pointerDownAt.y) > 8;
-  }
-
-  private createTerrainTextures(): void {
-    Object.values(TERRAINS).forEach((terrain) => {
-      const textureKey = `terrain-${terrain.id}`;
-      this.terrainTextureById.set(terrain.id, textureKey);
-      if (this.textures.exists(textureKey)) return;
-
-      const margin = 12;
-      const width = WORLD_HEX_SIZE * 2 + margin * 2;
-      const height = WORLD_HEX_SIZE * 2 * WORLD_TILT + margin * 2;
-      const graphics = this.add.graphics();
-      drawHexTile(graphics, width / 2, height / 2, terrain);
-      graphics.generateTexture(textureKey, width, height);
-      graphics.destroy();
-    });
   }
 
   private handleWorldPointerUp(pointer: Phaser.Input.Pointer): void {
@@ -337,7 +350,7 @@ export class GameScene extends Phaser.Scene {
     return this.placements.some((placement) => placement.machineId === 'controller' || placement.machineId === 'netctrl');
   }
 
-  private getPositionedTiles(): PositionedTile[] {
+  private getViewWindow(): ViewWindow {
     const camera = this.cameras.main;
     const view = camera.worldView;
     const pad = 420 / Math.max(0.65, camera.zoom);
@@ -351,24 +364,117 @@ export class GameScene extends Phaser.Scene {
       { x: left, y: bottom },
       { x: right, y: bottom },
     ].map((point) => this.worldToAxial(point.x, point.y));
-    const minQ = Math.max(WORLD.minQ, Math.floor(Math.min(...corners.map((point) => point.q))) - 4);
-    const maxQ = Math.min(WORLD.maxQ, Math.ceil(Math.max(...corners.map((point) => point.q))) + 4);
-    const minR = Math.max(WORLD.minR, Math.floor(Math.min(...corners.map((point) => point.r))) - 4);
-    const maxR = Math.min(WORLD.maxR, Math.ceil(Math.max(...corners.map((point) => point.r))) + 4);
+    return {
+      left,
+      right,
+      top,
+      bottom,
+      minQ: Math.max(WORLD.minQ, Math.floor(Math.min(...corners.map((point) => point.q))) - 4),
+      maxQ: Math.min(WORLD.maxQ, Math.ceil(Math.max(...corners.map((point) => point.q))) + 4),
+      minR: Math.max(WORLD.minR, Math.floor(Math.min(...corners.map((point) => point.r))) - 4),
+      maxR: Math.min(WORLD.maxR, Math.ceil(Math.max(...corners.map((point) => point.r))) + 4),
+    };
+  }
+
+  private getPositionedTiles(viewWindow: ViewWindow): PositionedTile[] {
     const tiles: PositionedTile[] = [];
 
-    for (let q = minQ; q <= maxQ; q += 1) {
-      for (let r = minR; r <= maxR; r += 1) {
+    for (let q = viewWindow.minQ; q <= viewWindow.maxQ; q += 1) {
+      for (let r = viewWindow.minR; r <= viewWindow.maxR; r += 1) {
         const tile = MAP_TILE_BY_KEY.get(`${q},${r}`);
         if (!tile) continue;
         const positioned = this.positionTile(tile);
-        if (positioned.x < left - WORLD_HEX_SIZE || positioned.x > right + WORLD_HEX_SIZE) continue;
-        if (positioned.y < top - WORLD_HEX_SIZE || positioned.y > bottom + WORLD_HEX_SIZE) continue;
+        if (positioned.x < viewWindow.left - WORLD_HEX_SIZE || positioned.x > viewWindow.right + WORLD_HEX_SIZE) continue;
+        if (positioned.y < viewWindow.top - WORLD_HEX_SIZE || positioned.y > viewWindow.bottom + WORLD_HEX_SIZE) continue;
         tiles.push(positioned);
       }
     }
 
     return tiles;
+  }
+
+  private getVisibleTerrainChunks(viewWindow: ViewWindow): { chunkQ: number; chunkR: number }[] {
+    const chunks: { chunkQ: number; chunkR: number }[] = [];
+    const minChunkQ = Math.floor(viewWindow.minQ / TERRAIN_CHUNK_SIZE);
+    const maxChunkQ = Math.floor(viewWindow.maxQ / TERRAIN_CHUNK_SIZE);
+    const minChunkR = Math.floor(viewWindow.minR / TERRAIN_CHUNK_SIZE);
+    const maxChunkR = Math.floor(viewWindow.maxR / TERRAIN_CHUNK_SIZE);
+
+    for (let chunkQ = minChunkQ; chunkQ <= maxChunkQ; chunkQ += 1) {
+      for (let chunkR = minChunkR; chunkR <= maxChunkR; chunkR += 1) {
+        chunks.push({ chunkQ, chunkR });
+      }
+    }
+
+    return chunks;
+  }
+
+  private getTerrainChunkTexture(chunkQ: number, chunkR: number): TerrainChunkTexture | undefined {
+    const cacheKey = `terrain-chunk-${chunkQ},${chunkR}`;
+    const cached = this.terrainChunkTextures.get(cacheKey);
+    if (cached) return cached;
+
+    const rawMinQ = chunkQ * TERRAIN_CHUNK_SIZE;
+    const rawMinR = chunkR * TERRAIN_CHUNK_SIZE;
+    const minQ = Math.max(WORLD.minQ, rawMinQ);
+    const maxQ = Math.min(WORLD.maxQ, rawMinQ + TERRAIN_CHUNK_SIZE - 1);
+    const minR = Math.max(WORLD.minR, rawMinR);
+    const maxR = Math.min(WORLD.maxR, rawMinR + TERRAIN_CHUNK_SIZE - 1);
+    const tiles: PositionedTile[] = [];
+
+    for (let q = minQ; q <= maxQ; q += 1) {
+      for (let r = minR; r <= maxR; r += 1) {
+        const tile = MAP_TILE_BY_KEY.get(`${q},${r}`);
+        if (tile) tiles.push(this.positionTile(tile));
+      }
+    }
+
+    if (tiles.length === 0) return undefined;
+
+    tiles.sort((a, b) => a.y - b.y || a.r - b.r);
+    const margin = 18;
+    const textureLeft = Math.floor(Math.min(...tiles.map((tile) => tile.x)) - WORLD_HEX_SIZE - margin);
+    const textureRight = Math.ceil(Math.max(...tiles.map((tile) => tile.x)) + WORLD_HEX_SIZE + margin);
+    const textureTop = Math.floor(Math.min(...tiles.map((tile) => tile.y)) - WORLD_HEX_SIZE * WORLD_TILT - margin);
+    const textureBottom = Math.ceil(Math.max(...tiles.map((tile) => tile.y)) + WORLD_HEX_SIZE * WORLD_TILT + margin);
+    const width = textureRight - textureLeft;
+    const height = textureBottom - textureTop;
+    const graphics = this.add.graphics();
+
+    tiles.forEach((tile) => {
+      drawHexTile(graphics, tile.x - textureLeft, tile.y - textureTop, TERRAINS[tile.terrain]);
+    });
+    graphics.generateTexture(cacheKey, width, height);
+    graphics.destroy();
+
+    const chunk = { key: cacheKey, x: textureLeft, y: textureTop, lastUsed: this.renderSerial };
+    this.terrainChunkTextures.set(cacheKey, chunk);
+    return chunk;
+  }
+
+  private evictTerrainChunkTextures(visibleKeys: Set<string>): void {
+    if (this.terrainChunkTextures.size <= MAX_TERRAIN_CHUNK_TEXTURES) return;
+
+    const staleChunks = [...this.terrainChunkTextures.values()]
+      .filter((chunk) => !visibleKeys.has(chunk.key))
+      .sort((a, b) => a.lastUsed - b.lastUsed);
+
+    while (this.terrainChunkTextures.size > MAX_TERRAIN_CHUNK_TEXTURES && staleChunks.length > 0) {
+      const chunk = staleChunks.shift();
+      if (!chunk) break;
+      this.terrainChunkTextures.delete(chunk.key);
+      this.textures.remove(chunk.key);
+    }
+  }
+
+  private needsViewportRefresh(): boolean {
+    if (!this.renderedWindow) return true;
+    const view = this.cameras.main.worldView;
+    const margin = 180 / Math.max(0.65, this.cameras.main.zoom);
+    return view.left < this.renderedWindow.left + margin
+      || view.right > this.renderedWindow.right - margin
+      || view.top < this.renderedWindow.top + margin
+      || view.bottom > this.renderedWindow.bottom - margin;
   }
 
   private positionTile(tile: MapTile): PositionedTile {
