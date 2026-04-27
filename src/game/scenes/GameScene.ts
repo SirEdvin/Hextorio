@@ -1853,7 +1853,7 @@ function defaultHatchPlanForMachine(machineId: MachineId): HatchTypeId[] {
   if (machineId === 'turbine') return ['item_in', 'fluid_in', 'energy_out'];
   if (machineId === 'netctrl' || machineId === 'netcap') return ['energy_in', 'me_link'];
   if (machineId === 'distiller') return ['energy_in', 'fluid_in', 'fluid_out'];
-  if (machineId === 'solidifier') return ['energy_in', 'fluid_in', 'item_out'];
+  if (machineId === 'solidifier') return ['energy_in', 'item_in', 'item_out'];
   if (machineId === 'orewasher') return ['energy_in', 'fluid_in', 'item_in', 'item_out'];
   if (machineId === 'centrifuge') return ['energy_in', 'item_in', 'item_out', 'fluid_in', 'fluid_out'];
   if (machineId === 'reactor') return ['energy_in', 'item_in', 'fluid_in', 'item_out', 'fluid_out'];

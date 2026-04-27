@@ -560,7 +560,7 @@ export function compatibleHatchesForMachine(machineId: MachineId): HatchTypeId[]
   if (machineId === 'turbine') return ['item_in', 'fluid_in', 'energy_out'];
   if (machineId === 'drill') return ['energy_in', 'item_out'];
   if (machineId === 'pump') return ['energy_in', 'fluid_out'];
-  if (MACHINES[machineId].family === 'fluid') return ['fluid_in', 'fluid_out', 'energy_in', 'item_out'];
+  if (MACHINES[machineId].family === 'fluid') return ['fluid_in', 'fluid_out', 'energy_in', 'item_in', 'item_out'];
   if (machineId === 'centrifuge') return ['energy_in', 'item_in', 'item_out', 'fluid_in', 'fluid_out'];
   if (MACHINES[machineId].family === 'network') return ['me_link', 'me_pattern', 'energy_in'];
   return ['item_in', 'item_out', 'energy_in', 'parallel', 'upgrade'];
