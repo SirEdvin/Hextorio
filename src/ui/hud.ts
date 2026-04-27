@@ -38,6 +38,10 @@ export interface LogisticsSummary {
   pipeNetworks: LogisticsPipeSummary[];
 }
 
+export interface QolSettings {
+  autoInstallHatches: boolean;
+}
+
 export interface HudState {
   selectedKey: string | null;
   selectedTile?: MapTile;
@@ -71,6 +75,7 @@ export interface HudState {
   manualGeneratorSeconds: number;
   objectiveComplete: boolean;
   logisticsSummary: LogisticsSummary;
+  qolSettings: QolSettings;
 }
 
 interface HudCallbacks {
@@ -95,9 +100,10 @@ interface HudCallbacks {
   returnSelectedBuilding(): void;
   crankManualGenerator(): void;
   pageChanged(page: HudPage): void;
+  setQolSetting(setting: keyof QolSettings, enabled: boolean): void;
 }
 
-export type HudPage = 'world' | 'crafting' | 'logistics';
+export type HudPage = 'world' | 'crafting' | 'logistics' | 'qol';
 export type ConnectionMode = 'none' | 'energy' | 'item_logistics' | 'fluid_logistics';
 
 export class HudController {
@@ -142,7 +148,7 @@ export class HudController {
     this.root.querySelectorAll<HTMLButtonElement>('[data-page]').forEach((button) => {
       button.addEventListener('click', () => {
         const page = button.dataset.page;
-        if (page === 'world' || page === 'crafting' || page === 'logistics') {
+        if (isHudPage(page)) {
           this.activePage = page;
           this.callbacks.pageChanged(page);
           if (this.lastState) this.update(this.lastState);
@@ -208,6 +214,12 @@ export class HudController {
       });
     });
     this.root.querySelector<HTMLButtonElement>('[data-crank-generator]')?.addEventListener('click', () => this.callbacks.crankManualGenerator());
+    this.root.querySelectorAll<HTMLInputElement>('[data-qol-setting]').forEach((input) => {
+      input.addEventListener('change', () => {
+        const setting = input.dataset.qolSetting;
+        if (isQolSetting(setting)) this.callbacks.setQolSetting(setting, input.checked);
+      });
+    });
     this.applyRecipeSearch();
 
     if (restoreRecipeSearch) {
@@ -421,6 +433,7 @@ export class HudController {
           <button class="tab ${this.activePage === 'world' ? 'active' : ''}" data-page="world" type="button">World</button>
           <button class="tab ${this.activePage === 'crafting' ? 'active' : ''}" data-page="crafting" type="button">Manual Crafting</button>
           <button class="tab ${this.activePage === 'logistics' ? 'active' : ''}" data-page="logistics" type="button">Logistics</button>
+          <button class="tab ${this.activePage === 'qol' ? 'active' : ''}" data-page="qol" type="button">QoL</button>
           <button class="tab" type="button" disabled>Mesh</button>
         </nav>
         <div class="overlay-switch" aria-label="World overlay modes">
@@ -510,6 +523,7 @@ export class HudController {
   private renderMainPanel(state: HudState): string {
     if (this.activePage === 'world') return this.renderInspector(state);
     if (this.activePage === 'logistics') return this.renderLogisticsPage(state);
+    if (this.activePage === 'qol') return this.renderQolPage(state);
     return this.renderCraftingPage(state);
   }
 
@@ -580,6 +594,48 @@ export class HudController {
           <section class="logistics-section network-list fluid">
             <div class="panel-title"><span>Fluid Pipe Networks</span><em>${summary.fluidPipeSegments} links</em></div>
             ${fluidPipeRows || '<p class="empty-note">No fluid pipe networks placed yet. Use the Fluids overlay to drag between fluid hatches.</p>'}
+          </section>
+        </section>
+      </main>
+    `;
+  }
+
+  private renderQolPage(state: HudState): string {
+    const autoChecked = state.qolSettings.autoInstallHatches ? 'checked' : '';
+    const hatchPlanRows = [
+      ['Rotary Drill', '1 EU input, 1 item output'],
+      ['Aquifer Pump', '1 EU input, 1 fluid output'],
+      ['Steam Turbine', '1 item input, 1 fluid input, 1 EU output'],
+      ['Processing machines', '1 EU input, 1 item input, 1 item output'],
+    ].map(([machine, plan]) => `<div class="qol-plan-row"><b>${escapeHtml(machine)}</b><span>${escapeHtml(plan)}</span></div>`).join('');
+    const suggestions = [
+      ['Auto-select connector', 'After installing hatches, pick the best cable or pipe tool for the active overlay.'],
+      ['Return-safe highlight', 'Warn on the world before returning a machine that still has buffers or live links.'],
+      ['One-click collect outputs', 'Collect all item output hatches from all machines into the workshop cache.'],
+      ['Placement ghost hints', 'Show required deposit, water, and hatch needs directly on the build ghost.'],
+    ].map(([title, body]) => `<article class="qol-suggestion"><b>${escapeHtml(title)}</b><p>${escapeHtml(body)}</p></article>`).join('');
+
+    return `
+      <main class="page-panel qol-page">
+        <div class="page-title">
+          <div>
+            <h2>QoL Settings</h2>
+            <p>Automation helpers for repetitive setup. These should reduce clicks without hiding logistics rules or consuming free resources.</p>
+          </div>
+          <span>${state.qolSettings.autoInstallHatches ? 'helpers on' : 'manual setup'}</span>
+        </div>
+        <section class="qol-dashboard">
+          <article class="qol-setting-card primary">
+            <label class="qol-toggle">
+              <input data-qol-setting="autoInstallHatches" type="checkbox" ${autoChecked} />
+              <span><b>Auto-install sensible hatches on placement</b><em>Consumes hatch items from workshop storage</em></span>
+            </label>
+            <p>New machines get the best currently available hatch item for each sensible role. If a hatch item is missing, the machine is still placed and the missing hatch is reported.</p>
+            <div class="qol-plan-list">${hatchPlanRows}</div>
+          </article>
+          <section class="qol-suggestions">
+            <div class="panel-title"><span>Candidate QoL</span><em>next options</em></div>
+            ${suggestions}
           </section>
         </section>
       </main>
@@ -1027,6 +1083,14 @@ function isHatchTypeId(value: string | undefined): value is HatchTypeId {
 
 function isConnectionMode(value: string | undefined): value is ConnectionMode {
   return value === 'none' || value === 'energy' || value === 'item_logistics' || value === 'fluid_logistics';
+}
+
+function isHudPage(value: string | undefined): value is HudPage {
+  return value === 'world' || value === 'crafting' || value === 'logistics' || value === 'qol';
+}
+
+function isQolSetting(value: string | undefined): value is keyof QolSettings {
+  return value === 'autoInstallHatches';
 }
 
 function connectionModeLabel(mode: ConnectionMode): string {

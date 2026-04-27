@@ -31,7 +31,7 @@ import {
 import { FactorySimulation, type PipeFlowSnapshot } from '../systems/factory';
 import { hexCorners, hexKey, hexToPixel, isoProject } from '../hex';
 import { drawDeposit, drawHexSelection, drawHexTile, drawMachine, WORLD_HEX_SIZE, WORLD_TILT } from '../rendering/worldRenderer';
-import { HudController, type ConnectionMode, type HudPage, type LogisticsSummary } from '../../ui/hud';
+import { HudController, type ConnectionMode, type HudPage, type LogisticsSummary, type QolSettings } from '../../ui/hud';
 
 interface PositionedTile extends MapTile {
   x: number;
@@ -96,6 +96,21 @@ interface RecentPipeFlow extends PipeFlowSnapshot {
 
 const TERRAIN_CHUNK_SIZE = 12;
 const MAX_TERRAIN_CHUNK_TEXTURES = 160;
+const QOL_SETTINGS_STORAGE_KEY = 'hextorio:qol-settings';
+const DEFAULT_QOL_SETTINGS: QolSettings = {
+  autoInstallHatches: true,
+};
+
+const AUTO_HATCH_EDGE_PREFERENCES: Partial<Record<HatchTypeId, EdgeId[]>> = {
+  energy_in: ['N', 'NW', 'NE', 'SE', 'SW', 'S'],
+  energy_out: ['S', 'SE', 'SW', 'NE', 'NW', 'N'],
+  item_in: ['NW', 'N', 'NE', 'SW', 'SE', 'S'],
+  item_out: ['S', 'SE', 'SW', 'NE', 'NW', 'N'],
+  fluid_in: ['NE', 'N', 'NW', 'SE', 'SW', 'S'],
+  fluid_out: ['SE', 'S', 'SW', 'NE', 'N', 'NW'],
+  me_link: ['N', 'NE', 'NW', 'SE', 'SW', 'S'],
+  me_pattern: ['NE', 'N', 'NW', 'SE', 'SW', 'S'],
+};
 
 export class GameScene extends Phaser.Scene {
   private worldLayer?: Phaser.GameObjects.Container;
@@ -117,6 +132,7 @@ export class GameScene extends Phaser.Scene {
   private connectionDragSource: HatchEndpoint | null = null;
   private connectionDragPoint: { x: number; y: number } | null = null;
   private hudPage: HudPage = 'world';
+  private qolSettings: QolSettings = loadQolSettings();
   private lastMessage = 'Select a tile, mine deposits from the inspector, or drag a building from Build.';
   private pointerDownAt: Phaser.Math.Vector2 | null = null;
   private cameraScrollAt: Phaser.Math.Vector2 | null = null;
@@ -164,6 +180,7 @@ export class GameScene extends Phaser.Scene {
       returnSelectedBuilding: () => this.returnSelectedBuilding(),
       crankManualGenerator: () => this.crankManualGenerator(),
       pageChanged: (page) => this.setHudPage(page),
+      setQolSetting: (setting, enabled) => this.setQolSetting(setting, enabled),
     });
 
     this.input.mouse?.disableContextMenu();
@@ -651,13 +668,44 @@ export class GameScene extends Phaser.Scene {
       return;
     }
 
+    const slots = slotsForMachine(machineId);
+    const autoHatches = this.autoInstallDefaultHatches(machineId, slots);
     this.placements.push({ q: tile.q, r: tile.r, machineId });
-    this.slotsByKey.set(key, slotsForMachine(machineId));
+    this.slotsByKey.set(key, slots);
     this.selectedKey = key;
-    this.lastMessage = `Placed ${MACHINES[machineId].name}.`;
+    this.lastMessage = `Placed ${MACHINES[machineId].name}.${autoHatches}`;
     this.buildMachineId = null;
     this.renderWorld();
     this.publishHudState();
+  }
+
+  private autoInstallDefaultHatches(machineId: MachineId, slots: SlotGrid): string {
+    if (!this.qolSettings.autoInstallHatches || hasFixedHatches(machineId)) return '';
+
+    const plan = defaultHatchPlanForMachine(machineId).filter((hatchType) => compatibleHatchesForMachine(machineId).includes(hatchType));
+    if (plan.length === 0) return '';
+
+    const installed: HatchTypeId[] = [];
+    const missing = new Set<string>();
+    plan.forEach((hatchType) => {
+      const target = firstEmptySlotForHatch(slots, hatchType);
+      if (!target) return;
+      const hatchItem = HATCH_ITEM_BY_TYPE[hatchType];
+      if (!hatchItem || !this.simulation.consumeInventoryItem(hatchItem)) {
+        missing.add(hatchItem ?? HATCH_TYPES[hatchType].name);
+        return;
+      }
+      slots[target.edgeId][target.slotIndex] = hatchType;
+      installed.push(hatchType);
+    });
+
+    const installedText = installed.length > 0
+      ? ` Auto-installed ${installed.length} hatch${installed.length === 1 ? '' : 'es'}.`
+      : '';
+    const missingText = missing.size > 0
+      ? ` Missing ${[...missing].slice(0, 3).join(', ')} for auto-hatches.`
+      : '';
+    return installedText || missingText ? `${installedText}${missingText}` : '';
   }
 
   private cancelBuild(): void {
@@ -1186,6 +1234,13 @@ export class GameScene extends Phaser.Scene {
     this.input.enabled = page === 'world';
   }
 
+  private setQolSetting(setting: keyof QolSettings, enabled: boolean): void {
+    this.qolSettings = { ...this.qolSettings, [setting]: enabled };
+    saveQolSettings(this.qolSettings);
+    this.lastMessage = enabled ? 'QoL helper enabled.' : 'QoL helper disabled.';
+    this.publishHudState();
+  }
+
   private setConnectionMode(mode: ConnectionMode): void {
     this.connectionMode = mode;
     this.connectionSourceKey = null;
@@ -1469,6 +1524,7 @@ export class GameScene extends Phaser.Scene {
       manualRecipes: MANUAL_RECIPES,
       selectedPowerGridId,
       logisticsSummary: this.getLogisticsSummary(),
+      qolSettings: this.qolSettings,
       ...snapshot,
     });
   }
@@ -1701,6 +1757,53 @@ export class GameScene extends Phaser.Scene {
 function hasHatch(slots: SlotGrid | undefined, hatchType: HatchTypeId): boolean {
   if (!slots) return false;
   return Object.values(slots).some((edgeSlots) => edgeSlots.includes(hatchType));
+}
+
+function defaultHatchPlanForMachine(machineId: MachineId): HatchTypeId[] {
+  if (hasFixedHatches(machineId)) return [];
+  if (machineId === 'manual_generator') return ['energy_out'];
+  if (machineId === 'drill' || machineId === 'excavator') return ['energy_in', 'item_out'];
+  if (machineId === 'pump') return ['energy_in', 'fluid_out'];
+  if (machineId === 'turbine') return ['item_in', 'fluid_in', 'energy_out'];
+  if (machineId === 'netctrl' || machineId === 'netcap') return ['energy_in', 'me_link'];
+  if (machineId === 'distiller') return ['energy_in', 'fluid_in', 'fluid_out'];
+  if (machineId === 'solidifier') return ['energy_in', 'fluid_in', 'item_out'];
+  if (machineId === 'orewasher') return ['energy_in', 'fluid_in', 'item_in', 'item_out'];
+  if (machineId === 'centrifuge') return ['energy_in', 'item_in', 'item_out', 'fluid_out'];
+  if (machineId === 'reactor') return ['energy_in', 'item_in', 'fluid_in', 'item_out', 'fluid_out'];
+  if (MACHINES[machineId].family === 'fluid') return ['energy_in', 'fluid_in', 'fluid_out', 'item_out'];
+  if (MACHINES[machineId].family === 'processing') return ['energy_in', 'item_in', 'item_out'];
+  return [];
+}
+
+function firstEmptySlotForHatch(slots: SlotGrid, hatchType: HatchTypeId): { edgeId: EdgeId; slotIndex: number } | null {
+  const allEdges = EDGES.map((edge) => edge.id);
+  const preferredEdges = AUTO_HATCH_EDGE_PREFERENCES[hatchType] ?? allEdges;
+  const orderedEdges = [...preferredEdges, ...allEdges.filter((edgeId) => !preferredEdges.includes(edgeId))];
+  for (const edgeId of orderedEdges) {
+    const slotIndex = slots[edgeId].findIndex((slot) => slot === 'empty');
+    if (slotIndex >= 0) return { edgeId, slotIndex };
+  }
+  return null;
+}
+
+function loadQolSettings(): QolSettings {
+  try {
+    const raw = globalThis.localStorage?.getItem(QOL_SETTINGS_STORAGE_KEY);
+    if (!raw) return { ...DEFAULT_QOL_SETTINGS };
+    const parsed = JSON.parse(raw) as Partial<QolSettings>;
+    return { autoInstallHatches: parsed.autoInstallHatches ?? DEFAULT_QOL_SETTINGS.autoInstallHatches };
+  } catch {
+    return { ...DEFAULT_QOL_SETTINGS };
+  }
+}
+
+function saveQolSettings(settings: QolSettings): void {
+  try {
+    globalThis.localStorage?.setItem(QOL_SETTINGS_STORAGE_KEY, JSON.stringify(settings));
+  } catch {
+    // Settings are QoL-only; ignore storage failures.
+  }
 }
 
 function slotOffsets(count: number): number[] {

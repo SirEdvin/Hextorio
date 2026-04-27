@@ -322,7 +322,8 @@ button { font: inherit; }
   overflow: hidden;
 }
 
-.logistics-page {
+.logistics-page,
+.qol-page {
   grid-column: 2 / 4;
   grid-row: 2;
   display: flex;
@@ -332,6 +333,89 @@ button { font: inherit; }
   padding: 18px 20px;
   border-left: 1px solid var(--rail-line);
   overflow: hidden;
+}
+
+.qol-dashboard {
+  display: grid;
+  grid-template-columns: minmax(340px, 0.95fr) minmax(280px, 1fr);
+  gap: 12px;
+  min-height: 0;
+  overflow: auto;
+}
+
+.qol-setting-card,
+.qol-suggestions {
+  padding: 16px;
+  border: 1px solid var(--rail-line);
+  border-radius: 12px;
+  background: rgba(251, 244, 232, 0.82);
+}
+
+.qol-setting-card.primary {
+  border-color: rgba(114, 201, 122, 0.42);
+  background: #eef8e9;
+}
+
+.qol-toggle {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 12px;
+  align-items: start;
+  cursor: pointer;
+}
+
+.qol-toggle input {
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  accent-color: var(--green);
+}
+
+.qol-toggle span {
+  display: grid;
+  gap: 3px;
+}
+
+.qol-toggle b,
+.qol-suggestion b,
+.qol-plan-row b {
+  color: var(--ink);
+}
+
+.qol-toggle em,
+.qol-suggestion p,
+.qol-plan-row span,
+.qol-setting-card p {
+  color: var(--ink-2);
+  font-style: normal;
+  line-height: 1.45;
+}
+
+.qol-plan-list {
+  display: grid;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.qol-plan-row,
+.qol-suggestion {
+  display: grid;
+  gap: 4px;
+  padding: 10px 11px;
+  border: 1px solid rgba(44, 37, 29, 0.08);
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.36);
+}
+
+.qol-suggestions {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.qol-suggestion p {
+  margin: 0;
 }
 
 .logistics-dashboard {
@@ -1537,8 +1621,8 @@ button.slot-chip {
   .inventory-grid:not(.hatch-inventory), .panel-title.compact { display: none; }
   .inventory-grid.hatch-inventory { display: grid; grid-auto-flow: column; grid-auto-columns: 104px; grid-template-columns: none; overflow-x: auto; overflow-y: hidden; }
   .inspector-panel { max-height: 220px; border-left: 0; border-top: 1px solid var(--rail-line); }
-  .crafting-page, .logistics-page { grid-column: 1; grid-row: 2; padding: 12px; border-left: 0; }
-  .logistics-dashboard, .logistics-stat-grid { grid-template-columns: 1fr; }
+  .crafting-page, .logistics-page, .qol-page { grid-column: 1; grid-row: 2; padding: 12px; border-left: 0; }
+  .logistics-dashboard, .logistics-stat-grid, .qol-dashboard { grid-template-columns: 1fr; }
   .recipe-filter-panel { grid-template-columns: 1fr; }
   .recipe-category-tabs { justify-content: flex-start; }
   .crafting-page .craft-grid { grid-template-columns: 1fr; }

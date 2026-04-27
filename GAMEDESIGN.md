@@ -131,6 +131,8 @@ The active engine direction is Phaser 3. The game is fundamentally 2D/isometric 
 - Overlay hotkeys are 1 for Build, 2 for Energy, 3 for Item Logistics, and 4 for Fluid Logistics.
 - Energy overlays show energy hatches, item logistics overlays show item hatches, and fluid logistics overlays show fluid hatches.
 - The Logistics tab summarizes connector inventory, direct cable/pipe links, linked machine counts, and current network counts.
+- The QoL tab appears immediately after Logistics and contains optional setup helpers.
+- Auto-install sensible hatches is a QoL setting: newly placed non-fixed-hatch machines consume available hatch items to install role-appropriate hatches such as drill EU input plus item output, pump EU input plus fluid output, and turbine item/fluid inputs plus EU output.
 - Overlay hatch endpoints are drawn closer to their owning machine than the normal hatch wheel so opposing hatches on neighboring machines do not overlap during selection.
 - Placed cable and pipe visuals anchor to the corresponding side of the machine footprint, not to the temporary hatch wheel or overlay target positions.
 - Connections are virtual and do not block world tiles from later machine placement.
