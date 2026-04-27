@@ -1,16 +1,26 @@
 import Phaser from 'phaser';
 import {
   BUILD_ITEM_BY_MACHINE_ID,
+  compatibleHatchesForMachine,
+  createEmptyCables,
   DEPOSIT_BY_KEY,
   DEPOSITS,
+  EDGE_DIRECTIONS,
   INITIAL_PLACEMENTS,
+  HATCH_ITEM_BY_TYPE,
+  HATCH_TYPES,
+  LV_CABLE_ITEM,
   MANUAL_RECIPES,
   MACHINES,
   MAP_TILE_BY_KEY,
+  OPPOSITE_EDGE,
   resolveTier,
   slotsForMachine,
   TERRAINS,
   WORLD,
+  type CableGrid,
+  type EdgeId,
+  type HatchTypeId,
   type MachineId,
   type MachinePlacement,
   type MapTile,
@@ -53,6 +63,7 @@ export class GameScene extends Phaser.Scene {
   private simulation = new FactorySimulation();
   private placements: MachinePlacement[] = [];
   private slotsByKey = new Map<string, SlotGrid>();
+  private cablesByKey = new Map<string, CableGrid>();
   private selectedKey: string | null = '0,0';
   private buildMachineId: MachineId | null = null;
   private buildPreviewKey: string | null = null;
@@ -73,7 +84,9 @@ export class GameScene extends Phaser.Scene {
   create(): void {
     this.placements = INITIAL_PLACEMENTS.map((placement) => ({ ...placement }));
     this.slotsByKey.clear();
+    this.cablesByKey.clear();
     this.placements.forEach((placement) => this.slotsByKey.set(hexKey(placement), slotsForMachine(placement.machineId)));
+    this.placements.forEach((placement) => this.cablesByKey.set(hexKey(placement), createEmptyCables()));
 
     const hudRoot = document.getElementById('hud');
     if (!hudRoot) throw new Error('Missing #hud element.');
@@ -86,6 +99,9 @@ export class GameScene extends Phaser.Scene {
       centerCamera: () => this.centerCamera(),
       startCraft: (recipeId) => this.startManualCraft(recipeId),
       cancelCraft: (jobId) => this.cancelManualCraft(jobId),
+      installHatch: (edgeId, hatchType) => this.installHatch(edgeId, hatchType),
+      installCable: (edgeId) => this.installCable(edgeId),
+      collectMachineBuffer: () => this.collectMachineBuffer(),
       mineSelectedDeposit: () => this.mineSelectedDeposit(),
       returnSelectedBuilding: () => this.returnSelectedBuilding(),
       crankManualGenerator: () => this.crankManualGenerator(),
@@ -102,8 +118,9 @@ export class GameScene extends Phaser.Scene {
       delay: 1000,
       loop: true,
       callback: () => {
-        const result = this.simulation.step(this.placements, this.slotsByKey);
+        const result = this.simulation.step(this.placements, this.slotsByKey, this.cablesByKey);
         if (result.events.length > 0) this.lastMessage = result.events[0];
+        this.renderWorld();
         this.publishHudState();
       },
     });
@@ -146,6 +163,10 @@ export class GameScene extends Phaser.Scene {
     });
     this.worldLayer.add(deposits);
 
+    const cables = this.add.graphics();
+    this.drawEnergyCables(cables, placementByKey);
+    this.worldLayer.add(cables);
+
     const machines = this.add.graphics();
     sortedTiles.forEach((tile) => {
       const key = hexKey(tile);
@@ -153,7 +174,8 @@ export class GameScene extends Phaser.Scene {
       if (!placement) return;
 
       const slots = this.slotsByKey.get(key);
-      drawMachine(machines, tile.x, tile.y - 33, MACHINES[placement.machineId], resolveTier(slots), slots, key === this.selectedKey);
+      const state = this.simulation.getMachineState(placement);
+      drawMachine(machines, tile.x, tile.y - 33, MACHINES[placement.machineId], resolveTier(slots), slots, key === this.selectedKey, state, this.tickPhase());
     });
     this.worldLayer.add(machines);
 
@@ -163,11 +185,47 @@ export class GameScene extends Phaser.Scene {
       if (previewTile) {
         const positioned = this.positionTile(previewTile);
         const preview = this.add.graphics().setAlpha(occupied ? 0.24 : 0.52);
-        drawMachine(preview, positioned.x, positioned.y - 33, MACHINES[this.buildMachineId], 0, undefined, false);
+        drawMachine(preview, positioned.x, positioned.y - 33, MACHINES[this.buildMachineId], 0, undefined, false, undefined, this.tickPhase());
         this.worldLayer.add(preview);
       }
     }
 
+  }
+
+  private drawEnergyCables(graphics: Phaser.GameObjects.Graphics, placementByKey: Map<string, MachinePlacement>): void {
+    const drawn = new Set<string>();
+
+    this.cablesByKey.forEach((cables, key) => {
+      const placement = placementByKey.get(key);
+      if (!placement) return;
+      const fromTile = MAP_TILE_BY_KEY.get(key);
+      if (!fromTile) return;
+      const from = this.positionTile(fromTile);
+
+      (Object.keys(cables) as EdgeId[]).forEach((edgeId) => {
+        if (!cables[edgeId]) return;
+        const direction = EDGE_DIRECTIONS[edgeId];
+        const toKey = `${placement.q + direction.q},${placement.r + direction.r}`;
+        const toPlacement = placementByKey.get(toKey);
+        if (!toPlacement) return;
+
+        const drawKey = [key, toKey].sort().join('|');
+        if (drawn.has(drawKey)) return;
+        drawn.add(drawKey);
+
+        const toTile = MAP_TILE_BY_KEY.get(toKey);
+        if (!toTile) return;
+        const to = this.positionTile(toTile);
+        graphics.lineStyle(7, 0x4a3426, 0.58);
+        graphics.lineBetween(from.x, from.y - 12, to.x, to.y - 12);
+        graphics.lineStyle(3, 0xf0a147, 0.92);
+        graphics.lineBetween(from.x, from.y - 15, to.x, to.y - 15);
+      });
+    });
+  }
+
+  private tickPhase(): number {
+    return this.time.now / 1000;
   }
 
   private handleTilePointerUp(key: string, pointer: Phaser.Input.Pointer): void {
@@ -267,6 +325,7 @@ export class GameScene extends Phaser.Scene {
 
     this.placements.push({ q: tile.q, r: tile.r, machineId });
     this.slotsByKey.set(key, slotsForMachine(machineId));
+    this.cablesByKey.set(key, createEmptyCables());
     this.selectedKey = key;
     this.lastMessage = `Placed ${MACHINES[machineId].name}.`;
     this.buildMachineId = null;
@@ -301,7 +360,89 @@ export class GameScene extends Phaser.Scene {
       return;
     }
 
-    this.lastMessage = this.simulation.crankManualGenerator();
+    this.lastMessage = this.simulation.crankManualGenerator(this.selectedKey ?? '');
+    this.publishHudState();
+  }
+
+  private installHatch(edgeId: EdgeId, hatchType: HatchTypeId): void {
+    if (!this.selectedKey) return;
+
+    const placement = this.placements.find((candidate) => hexKey(candidate) === this.selectedKey);
+    const slots = this.slotsByKey.get(this.selectedKey);
+    if (!placement || !slots) {
+      this.lastMessage = 'Select a placed machine first.';
+      this.publishHudState();
+      return;
+    }
+
+    if (!compatibleHatchesForMachine(placement.machineId).includes(hatchType)) {
+      this.lastMessage = `${HATCH_TYPES[hatchType].name} is not compatible with ${MACHINES[placement.machineId].name}.`;
+      this.publishHudState();
+      return;
+    }
+
+    const slotIndex = slots[edgeId].findIndex((slot) => slot === 'empty');
+    if (slotIndex < 0) {
+      this.lastMessage = `${edgeId} has no empty hatch slots.`;
+      this.publishHudState();
+      return;
+    }
+
+    const hatchItem = HATCH_ITEM_BY_TYPE[hatchType];
+    if (!hatchItem || !this.simulation.consumeInventoryItem(hatchItem)) {
+      this.lastMessage = `Craft ${hatchItem ?? HATCH_TYPES[hatchType].name} first.`;
+      this.publishHudState();
+      return;
+    }
+
+    slots[edgeId][slotIndex] = hatchType;
+    this.lastMessage = `Installed ${HATCH_TYPES[hatchType].name} on ${edgeId}.`;
+    this.renderWorld();
+    this.publishHudState();
+  }
+
+  private installCable(edgeId: EdgeId): void {
+    if (!this.selectedKey) return;
+
+    const placement = this.placements.find((candidate) => hexKey(candidate) === this.selectedKey);
+    if (!placement) {
+      this.lastMessage = 'Select a placed machine first.';
+      this.publishHudState();
+      return;
+    }
+
+    const cables = this.cablesByKey.get(this.selectedKey) ?? createEmptyCables();
+    if (cables[edgeId]) {
+      this.lastMessage = `${edgeId} already has LV cable.`;
+      this.publishHudState();
+      return;
+    }
+
+    if (!this.simulation.consumeInventoryItem(LV_CABLE_ITEM)) {
+      this.lastMessage = `Craft ${LV_CABLE_ITEM} first.`;
+      this.publishHudState();
+      return;
+    }
+
+    cables[edgeId] = true;
+    this.cablesByKey.set(this.selectedKey, cables);
+
+    const direction = EDGE_DIRECTIONS[edgeId];
+    const neighborKey = `${placement.q + direction.q},${placement.r + direction.r}`;
+    if (this.placements.some((candidate) => hexKey(candidate) === neighborKey)) {
+      const neighborCables = this.cablesByKey.get(neighborKey) ?? createEmptyCables();
+      neighborCables[OPPOSITE_EDGE[edgeId]] = true;
+      this.cablesByKey.set(neighborKey, neighborCables);
+    }
+
+    this.lastMessage = `Installed LV cable on ${edgeId}.`;
+    this.renderWorld();
+    this.publishHudState();
+  }
+
+  private collectMachineBuffer(): void {
+    if (!this.selectedKey) return;
+    this.lastMessage = this.simulation.collectMachineBuffer(this.selectedKey);
     this.publishHudState();
   }
 
@@ -319,11 +460,9 @@ export class GameScene extends Phaser.Scene {
     const depositDef = DEPOSITS[deposit.depositId];
     if (depositDef.kind === 'fluid') {
       this.lastMessage = `${depositDef.name} requires a pump.`;
-    } else if (!this.hasStorageController()) {
-      this.lastMessage = 'Place your Mesh Controller before manual mining.';
     } else {
       this.simulation.mineItem(depositDef.item, 1);
-      this.lastMessage = `Mined 1 ${depositDef.item} into Network 1.`;
+      this.lastMessage = `Mined 1 ${depositDef.item} into the workshop cache.`;
     }
 
     this.publishHudState();
@@ -348,14 +487,15 @@ export class GameScene extends Phaser.Scene {
     }
 
     if (!this.simulation.storeInventoryItem(buildItem, this.placements)) {
-      this.lastMessage = `Not enough ${this.simulation.getSnapshot(this.placements).activeNetworkName} storage space for ${buildItem}.`;
+      this.lastMessage = `Not enough workshop cache space for ${buildItem}.`;
       this.publishHudState();
       return;
     }
 
     this.placements.splice(placementIndex, 1);
     this.slotsByKey.delete(this.selectedKey);
-    this.lastMessage = `Returned ${buildItem} to storage.`;
+    this.cablesByKey.delete(this.selectedKey);
+    this.lastMessage = `Returned ${buildItem} to the workshop cache.`;
     this.renderWorld();
     this.publishHudState();
   }
@@ -482,6 +622,8 @@ export class GameScene extends Phaser.Scene {
       selectedMachine: selectedPlacement ? MACHINES[selectedPlacement.machineId] : undefined,
       selectedDeposit: selectedPlacement ? undefined : selectedDeposit,
       slots: selectedPlacement ? this.slotsByKey.get(hexKey(selectedPlacement)) : undefined,
+      cables: selectedPlacement ? this.cablesByKey.get(hexKey(selectedPlacement)) : undefined,
+      selectedMachineState: selectedPlacement ? snapshot.machineStates[hexKey(selectedPlacement)] : undefined,
       buildMachineId: this.buildMachineId,
       placementsCount: this.placements.length,
       message: this.lastMessage,

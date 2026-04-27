@@ -10,6 +10,7 @@ export type DepositId = 'iron' | 'gold' | 'copper' | 'nickel' | 'tin' | 'zinc' |
 export type EdgeId = 'N' | 'NE' | 'SE' | 'S' | 'SW' | 'NW';
 export type HatchTypeId = 'item_in' | 'item_out' | 'fluid_in' | 'fluid_out' | 'me_link' | 'me_pattern' | 'energy_in' | 'energy_out' | 'parallel' | 'upgrade' | 'empty';
 export type MachineId = 'manual_generator' | 'smelter' | 'macerator' | 'assembler' | 'centrifuge' | 'distiller' | 'solidifier' | 'reactor' | 'bender' | 'rolling' | 'orewasher' | 'drill' | 'excavator' | 'pump' | 'controller' | 'netctrl' | 'netcap' | 'storage' | 'turbine';
+export type CableGrid = Record<EdgeId, boolean>;
 
 export interface HatchTypeDef {
   id: HatchTypeId;
@@ -346,6 +347,40 @@ export const EDGES: { id: EdgeId; label: string; angle: number }[] = [
   { id: 'NW', label: 'Northwest', angle: 300 },
 ];
 
+export const EDGE_DIRECTIONS: Record<EdgeId, AxialCoord> = {
+  N: { q: 0, r: -1 },
+  NE: { q: 1, r: -1 },
+  SE: { q: 1, r: 0 },
+  S: { q: 0, r: 1 },
+  SW: { q: -1, r: 1 },
+  NW: { q: -1, r: 0 },
+};
+
+export const OPPOSITE_EDGE: Record<EdgeId, EdgeId> = {
+  N: 'S',
+  NE: 'SW',
+  SE: 'NW',
+  S: 'N',
+  SW: 'NE',
+  NW: 'SE',
+};
+
+export const HATCH_ITEM_BY_TYPE: Partial<Record<HatchTypeId, string>> = {
+  item_in: 'Bronze Item Input Hatch',
+  item_out: 'Bronze Item Output Hatch',
+  fluid_in: 'Bronze Fluid Input Hatch',
+  fluid_out: 'Bronze Fluid Output Hatch',
+  energy_in: 'LV Energy Input Hatch',
+  energy_out: 'LV Energy Output Hatch',
+  me_link: 'Mesh Link Hatch',
+  me_pattern: 'Mesh Pattern Hatch',
+  parallel: 'Parallel Hatch',
+  upgrade: 'Upgrade Hatch',
+};
+
+export const HATCH_TYPE_BY_ITEM = Object.fromEntries(Object.entries(HATCH_ITEM_BY_TYPE).map(([typeId, item]) => [item, typeId])) as Record<string, HatchTypeId>;
+export const LV_CABLE_ITEM = 'LV Energy Cable';
+
 export const HATCH_TYPES: Record<HatchTypeId, HatchTypeDef> = {
   item_in: { id: 'item_in', name: 'Item Input', short: 'ITM IN', color: 0xa8793f, direction: 'in', group: 'Item', description: 'Accepts items from neighboring machines.' },
   item_out: { id: 'item_out', name: 'Item Output', short: 'ITM OUT', color: 0xbf8a49, direction: 'out', group: 'Item', description: 'Pushes processed items into the next tile.' },
@@ -429,16 +464,8 @@ export const DEPOSIT_BY_KEY = WORLD.depositByKey;
 export const INITIAL_PLACEMENTS: MachinePlacement[] = [];
 
 export const BUILDABLE_MACHINE_IDS: MachineId[] = [
-  'controller',
   'manual_generator',
   'drill',
-  'pump',
-  'smelter',
-  'bender',
-  'turbine',
-  'distiller',
-  'centrifuge',
-  'solidifier',
 ];
 
 export const BUILD_ITEM_BY_MACHINE_ID: Partial<Record<MachineId, string>> = {
@@ -454,33 +481,6 @@ export const BUILD_ITEM_BY_MACHINE_ID: Partial<Record<MachineId, string>> = {
   solidifier: 'Basic Solidifier',
 };
 
-const GENERIC_POWERED_SLOTS: SlotGrid = {
-  N: ['item_in', 'empty', 'energy_in'],
-  NE: ['empty', 'empty', 'empty'],
-  SE: ['empty', 'empty', 'me_link'],
-  S: ['item_out', 'empty', 'empty'],
-  SW: ['empty', 'upgrade', 'empty'],
-  NW: ['empty', 'empty', 'empty'],
-};
-
-const GENERIC_FLUID_SLOTS: SlotGrid = {
-  N: ['fluid_in', 'empty', 'energy_in'],
-  NE: ['empty', 'empty', 'empty'],
-  SE: ['empty', 'empty', 'me_link'],
-  S: ['fluid_out', 'item_out', 'empty'],
-  SW: ['empty', 'upgrade', 'empty'],
-  NW: ['empty', 'empty', 'empty'],
-};
-
-const NETWORK_SLOTS: SlotGrid = {
-  N: ['me_link', 'me_pattern', 'energy_in'],
-  NE: ['me_link', 'empty', 'empty'],
-  SE: ['empty', 'empty', 'empty'],
-  S: ['me_link', 'empty', 'empty'],
-  SW: ['empty', 'empty', 'empty'],
-  NW: ['me_link', 'empty', 'empty'],
-};
-
 const MESH_CONTROLLER_SLOTS: SlotGrid = {
   N: ['me_link', 'empty', 'empty'],
   NE: ['me_link', 'empty', 'empty'],
@@ -491,55 +491,7 @@ const MESH_CONTROLLER_SLOTS: SlotGrid = {
 };
 
 export const DEFAULT_SLOTS: Partial<Record<MachineId, SlotGrid>> = {
-  manual_generator: {
-    N: ['empty', 'empty', 'empty'],
-    NE: ['energy_out', 'empty', 'empty'],
-    SE: ['empty', 'empty', 'empty'],
-    S: ['energy_out', 'empty', 'empty'],
-    SW: ['empty', 'empty', 'empty'],
-    NW: ['energy_out', 'empty', 'empty'],
-  },
-  smelter: {
-    N: ['item_in', 'item_in', 'energy_in'],
-    NE: ['item_in', 'empty', 'empty'],
-    SE: ['fluid_in', 'empty', 'me_link'],
-    S: ['item_out', 'item_out', 'parallel'],
-    SW: ['item_out', 'upgrade', 'upgrade'],
-    NW: ['fluid_out', 'empty', 'me_pattern'],
-  },
-  macerator: {
-    N: ['item_in', 'empty', 'empty'],
-    NE: ['empty', 'empty', 'empty'],
-    SE: ['empty', 'empty', 'empty'],
-    S: ['item_out', 'empty', 'empty'],
-    SW: ['empty', 'empty', 'empty'],
-    NW: ['energy_in', 'empty', 'empty'],
-  },
-  assembler: {
-    N: ['item_in', 'item_in', 'item_in'],
-    NE: ['item_in', 'empty', 'empty'],
-    SE: ['item_in', 'empty', 'me_pattern'],
-    S: ['item_out', 'parallel', 'parallel'],
-    SW: ['empty', 'upgrade', 'upgrade'],
-    NW: ['energy_in', 'me_link', 'empty'],
-  },
-  pump: GENERIC_FLUID_SLOTS,
-  orewasher: GENERIC_FLUID_SLOTS,
-  centrifuge: GENERIC_FLUID_SLOTS,
-  distiller: GENERIC_FLUID_SLOTS,
-  solidifier: GENERIC_FLUID_SLOTS,
-  reactor: GENERIC_FLUID_SLOTS,
   controller: MESH_CONTROLLER_SLOTS,
-  netctrl: NETWORK_SLOTS,
-  netcap: NETWORK_SLOTS,
-  turbine: {
-    N: ['fluid_in', 'empty', 'empty'],
-    NE: ['energy_out', 'empty', 'empty'],
-    SE: ['empty', 'empty', 'empty'],
-    S: ['fluid_out', 'energy_out', 'empty'],
-    SW: ['empty', 'empty', 'empty'],
-    NW: ['energy_out', 'empty', 'empty'],
-  },
 };
 
 export function cloneSlots(slots: SlotGrid): SlotGrid {
@@ -564,8 +516,28 @@ export function createEmptySlots(): SlotGrid {
   };
 }
 
+export function createEmptyCables(): CableGrid {
+  return {
+    N: false,
+    NE: false,
+    SE: false,
+    S: false,
+    SW: false,
+    NW: false,
+  };
+}
+
 export function slotsForMachine(machineId: MachineId): SlotGrid {
-  return cloneSlots(DEFAULT_SLOTS[machineId] ?? GENERIC_POWERED_SLOTS);
+  return cloneSlots(DEFAULT_SLOTS[machineId] ?? createEmptySlots());
+}
+
+export function compatibleHatchesForMachine(machineId: MachineId): HatchTypeId[] {
+  if (machineId === 'manual_generator' || machineId === 'turbine') return ['energy_out'];
+  if (machineId === 'drill') return ['energy_in', 'item_out'];
+  if (machineId === 'controller') return [];
+  if (MACHINES[machineId].family === 'fluid') return ['fluid_in', 'fluid_out', 'energy_in', 'item_out'];
+  if (MACHINES[machineId].family === 'network') return ['me_link', 'me_pattern', 'energy_in'];
+  return ['item_in', 'item_out', 'energy_in', 'parallel', 'upgrade'];
 }
 
 export function countHatches(slots: SlotGrid | undefined, hatchType: HatchTypeId): number {

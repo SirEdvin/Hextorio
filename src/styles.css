@@ -575,6 +575,23 @@ button { font: inherit; }
 .metric-row span { color: var(--ink-3); }
 .metric-row b { color: var(--ink); font-weight: 600; }
 
+.machine-status {
+  margin: 10px 0 0;
+  padding: 8px 9px;
+  border: 1px solid var(--rail-line);
+  border-radius: 8px;
+  background: #f7eee0;
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.machine-status.active {
+  border-color: rgba(240, 161, 71, 0.54);
+  background: #fff2dd;
+  color: #7b421e;
+}
+
 .slot-list {
   display: grid;
   gap: 6px;
@@ -605,6 +622,57 @@ button { font: inherit; }
   color: rgba(44, 37, 29, 0.55);
   background: rgba(44, 37, 29, 0.12) !important;
   border: 1px dashed rgba(44, 37, 29, 0.18);
+}
+
+.install-panel {
+  margin-top: 14px;
+}
+
+.install-row {
+  display: grid;
+  grid-template-columns: 28px 1fr;
+  gap: 6px;
+  align-items: start;
+  margin-top: 6px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+
+.install-row > b {
+  padding-top: 5px;
+  color: var(--ink-3);
+}
+
+.install-row > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.install-chip {
+  min-height: 25px;
+  padding: 0 7px;
+  border: 1px solid var(--rail-line);
+  border-radius: 999px;
+  background: #f7eee0;
+  color: var(--ink-2);
+  cursor: pointer;
+  font-size: 9px;
+}
+
+.install-chip.cable {
+  border-color: rgba(240, 161, 71, 0.42);
+  color: #944e24;
+}
+
+.install-chip:hover:not(:disabled) {
+  border-color: var(--violet);
+  background: #fffaf2;
+}
+
+.install-chip:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
 }
 
 .manual-crafting {

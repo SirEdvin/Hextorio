@@ -83,6 +83,7 @@ The active engine direction is Phaser 3. The game is fundamentally 2D/isometric 
 - Each machine occupies one hex tile.
 - Every machine has 6 edges: N, NE, SE, S, SW, NW.
 - Buildings do not have player-installed hatches by default.
+- No machine starts with installed hatches except special built-in-hatch buildings such as the mesh controller.
 - Player-installable hatches are crafted items and are tier-dependent.
 - Some special buildings have predefined built-in hatches that cannot be changed by the player.
 - Built-in hatches are part of the building definition, not inventory items.
@@ -108,10 +109,13 @@ The active engine direction is Phaser 3. The game is fundamentally 2D/isometric 
 - The player drags stored buildings from the build rail and drops them on empty hexes.
 - Deposits are selected first, then manually mined from the inspector.
 - The simulation ticks every second in the current prototype.
-- Power is stored in placed generator batteries, not in the air; the current prototype still pools those generator batteries into one visible storage total until cable networks are implemented.
+- The current test scope starts with a manual generator, rotary drill/basic miner, one LV energy output hatch, one LV energy input hatch, and one LV energy cable so generator-to-drill power can be tested quickly.
+- Power is stored in placed generator batteries, not in the air; there is no global electricity buffer.
 - Each generator has a built-in battery sized to 30 seconds of its rated output; a 32 EU/t generator stores 38400 EU.
 - Energy hatches expose tiered throughput; LV energy input/output hatches move 32 EU/t.
-- LV energy cable exists as the starter cable item, but physical cable routing is still a prototype/data step rather than a placed network simulation.
+- LV energy cables connect adjacent machines edge-to-edge when the source has an energy output hatch and the target has an energy input hatch on the opposing side.
+- Machine outputs stay inside the producing machine unless a logistics route or manual collection moves them.
+- The rotary drill stores mined output in a single-type local buffer with 100 item capacity.
 - Turbines generate power from steam or water placeholders.
 - Machines consume power and simple inventory inputs to produce outputs.
 - Parallel hatches increase cycles per tick in the current simplified model.

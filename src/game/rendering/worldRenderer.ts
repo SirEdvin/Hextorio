@@ -13,6 +13,12 @@ import {
 } from '../data';
 import { hexCorners } from '../hex';
 
+interface MachineVisualState {
+  active: boolean;
+  energyStored: number;
+  energyCapacity: number;
+}
+
 export const WORLD_HEX_SIZE = 55;
 export const WORLD_TILT = 0.6;
 
@@ -99,9 +105,11 @@ export function drawMachine(
   tier: number,
   slots: SlotGrid | undefined,
   selected: boolean,
+  state?: MachineVisualState,
+  phase = 0,
 ): void {
   drawMachineBase(graphics, x, y, machine.family, tier);
-  drawMachineRig(graphics, x, y, machine.id);
+  drawMachineRig(graphics, x, y, machine.id, state, phase);
 
   if (selected && slots) drawHatchRing(graphics, x, y + 1, slots);
 }
@@ -231,21 +239,32 @@ function drawMachineBase(graphics: Phaser.GameObjects.Graphics, x: number, y: nu
   graphics.fillCircle(x - 2, topY + hy + 13, 1.4);
 }
 
-function drawMachineRig(graphics: Phaser.GameObjects.Graphics, x: number, y: number, id: MachineId): void {
+function drawMachineRig(graphics: Phaser.GameObjects.Graphics, x: number, y: number, id: MachineId, state: MachineVisualState | undefined, phase: number): void {
   const base = y + 8;
+  const active = state?.active ?? false;
+  const pulse = active ? (Math.sin(phase * Math.PI * 2) + 1) / 2 : 0;
 
   switch (id) {
     case 'manual_generator':
+      if (active) {
+        graphics.fillStyle(COLORS.power, 0.18 + pulse * 0.16);
+        graphics.fillCircle(x, base + 12, 28 + pulse * 5);
+      }
       graphics.fillStyle(COLORS.slate2, 1);
       graphics.fillRoundedRect(x - 18, base + 1, 36, 22, 3);
-      graphics.fillStyle(COLORS.power, 1);
+      graphics.fillStyle(active ? COLORS.heatLight : COLORS.power, 1);
       graphics.fillCircle(x - 8, base + 10, 5);
       graphics.lineStyle(3, COLORS.slate1, 1);
       graphics.strokeCircle(x + 12, base + 8, 9);
       graphics.lineStyle(2, COLORS.slate3, 1);
-      graphics.lineBetween(x + 12, base + 8, x + 23, base - 4);
-      graphics.fillStyle(COLORS.slate1, 1);
-      graphics.fillCircle(x + 24, base - 5, 3);
+      {
+        const handleAngle = active ? phase * Math.PI * 2 : -0.8;
+        const handleX = x + 12 + Math.cos(handleAngle) * 14;
+        const handleY = base + 8 + Math.sin(handleAngle) * 9;
+        graphics.lineBetween(x + 12, base + 8, handleX, handleY);
+        graphics.fillStyle(COLORS.slate1, 1);
+        graphics.fillCircle(handleX, handleY, 3);
+      }
       break;
     case 'smelter':
       graphics.fillStyle(COLORS.slate2, 1);
@@ -345,6 +364,10 @@ function drawMachineRig(graphics: Phaser.GameObjects.Graphics, x: number, y: num
       drawGear(graphics, x + 13, base - 4, 5, 0xb29972, COLORS.cyan);
       break;
     case 'drill':
+      if (active) {
+        graphics.fillStyle(COLORS.cyanGlow, 0.14 + pulse * 0.16);
+        graphics.fillEllipse(x, base + 29, 30 + pulse * 5, 14 + pulse * 3);
+      }
       graphics.fillStyle(COLORS.slate2, 1);
       graphics.lineStyle(1, COLORS.slateEdge, 1);
       graphics.fillRoundedRect(x - 15, base - 10, 30, 24, 3);
@@ -353,7 +376,15 @@ function drawMachineRig(graphics: Phaser.GameObjects.Graphics, x: number, y: num
       graphics.fillRect(x - 15, base - 10, 30, 6);
       graphics.fillStyle(COLORS.slate3, 1);
       graphics.fillRect(x - 4, base + 14, 8, 9);
-      fillPolygon(graphics, [{ x: x - 6, y: base + 23 }, { x: x + 6, y: base + 23 }, { x, y: base + 43 }], COLORS.slate1, 1, COLORS.slateEdge);
+      {
+        const bitOffset = active ? Math.sin(phase * Math.PI * 6) * 2 : 0;
+        fillPolygon(graphics, [{ x: x - 6, y: base + 23 + bitOffset }, { x: x + 6, y: base + 23 + bitOffset }, { x, y: base + 43 + bitOffset }], active ? COLORS.cyan : COLORS.slate1, 1, COLORS.slateEdge);
+        if (active) {
+          graphics.lineStyle(2, COLORS.slateEdge, 0.8);
+          graphics.lineBetween(x - 4, base + 28 + bitOffset, x + 4, base + 33 + bitOffset);
+          graphics.lineBetween(x + 4, base + 31 + bitOffset, x - 4, base + 36 + bitOffset);
+        }
+      }
       break;
     case 'excavator':
       graphics.fillStyle(COLORS.slate2, 1);

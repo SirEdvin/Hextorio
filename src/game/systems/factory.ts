@@ -1,4 +1,4 @@
-import { countHatches, ENERGY_TICKS_PER_SECOND, generatorBatteryCapacity, type Inventory, MACHINE_RECIPES, MANUAL_RECIPES, type MachineId, type MachinePlacement, MACHINES, resolveEnergyRate, resolveTier, type SlotGrid } from '../data';
+import { DEPOSIT_BY_KEY, DEPOSITS, EDGE_DIRECTIONS, ENERGY_TICKS_PER_SECOND, generatorBatteryCapacity, type CableGrid, type EdgeId, type HatchTypeId, type Inventory, MANUAL_RECIPES, type MachinePlacement, MACHINES, OPPOSITE_EDGE, type SlotGrid } from '../data';
 import { hexKey } from '../hex';
 
 export interface ManualCraftJob {
@@ -24,6 +24,7 @@ export interface FactorySnapshot {
   reservedInventory: [string, number][];
   powerStored: number;
   powerCapacity: number;
+  machineStates: Record<string, MachineStateSnapshot>;
   runningLastTick: number;
   meshChannelsUsed: number;
   meshChannelsCapacity: number;
@@ -36,17 +37,25 @@ export interface FactorySnapshot {
   objectiveComplete: boolean;
 }
 
+export interface MachineStateSnapshot {
+  energyStored: number;
+  energyCapacity: number;
+  workSeconds: number;
+  active: boolean;
+  status: string;
+  itemBuffer?: MachineItemBuffer;
+}
+
+export interface MachineItemBuffer {
+  item: string | null;
+  amount: number;
+  capacity: number;
+}
+
 export interface FactoryStepResult {
   events: string[];
   running: number;
 }
-
-const RECIPES_BY_MACHINE = new Map<MachineId, (typeof MACHINE_RECIPES)[number][]>();
-MACHINE_RECIPES.forEach((recipe) => {
-  const recipes = RECIPES_BY_MACHINE.get(recipe.machineId) ?? [];
-  recipes.push(recipe);
-  RECIPES_BY_MACHINE.set(recipe.machineId, recipes);
-});
 
 const MANUAL_RECIPE_BY_ID = new Map(MANUAL_RECIPES.map((recipe) => [recipe.id, recipe]));
 const MANUAL_RECIPE_BY_OUTPUT = new Map<string, (typeof MANUAL_RECIPES)[number]>();
@@ -68,53 +77,70 @@ interface ManualCraftPlan {
   direct: boolean;
 }
 
+interface MachineRuntimeState {
+  energyStored: number;
+  energyCapacity: number;
+  workSeconds: number;
+  active: boolean;
+  status: string;
+  itemBuffer?: MachineItemBuffer;
+}
+
 const MAX_MANUAL_GENERATOR_SECONDS = 60;
+const DRILL_BUFFER_CAPACITY = 100;
 
 export class FactorySimulation {
   private tick = 0;
   private powerStored = 0;
   private powerCapacity = 0;
   private runningLastTick = 0;
-  private manualGeneratorSeconds = 0;
   private nextCraftJobId = 1;
   private readonly manualCraftQueue: QueuedManualCraftJob[] = [];
+  private readonly machineStates = new Map<string, MachineRuntimeState>();
   private readonly reservedInventory: Inventory = {};
   private readonly inventory: Inventory = {
     'Mesh Controller': 1,
+    'Manual Generator': 1,
+    'Basic Miner': 1,
+    'LV Energy Output Hatch': 1,
+    'LV Energy Input Hatch': 1,
+    'LV Energy Cable': 1,
   };
 
-  step(placements: MachinePlacement[], slotsByKey: Map<string, SlotGrid>): FactoryStepResult {
+  step(placements: MachinePlacement[], slotsByKey: Map<string, SlotGrid>, cablesByKey: Map<string, CableGrid>): FactoryStepResult {
     this.tick += 1;
-    this.powerCapacity = this.computePowerCapacity(placements);
-    this.powerStored = Math.min(this.powerStored, this.powerCapacity);
+    this.syncMachineStates(placements);
     this.runningLastTick = 0;
 
     const events: string[] = [];
+    this.machineStates.forEach((state) => {
+      state.active = false;
+      state.status = 'Idle';
+    });
 
-    if (this.manualGeneratorSeconds > 0) {
-      this.manualGeneratorSeconds -= 1;
+    placements.filter((placement) => placement.machineId === 'manual_generator').forEach((placement) => {
+      const state = this.ensureMachineState(placement);
+      if (state.workSeconds <= 0) return;
+
+      state.workSeconds -= 1;
       const generated = Math.abs(MACHINES.manual_generator.power) * ENERGY_TICKS_PER_SECOND;
-      this.powerStored = Math.min(this.powerCapacity, this.powerStored + generated);
+      state.energyStored = Math.min(state.energyCapacity, state.energyStored + generated);
+      state.active = true;
+      state.status = `Generated ${generated} EU.`;
       events.push(`Manual generator produced ${generated} EU.`);
-    }
+    });
+
+    this.transferCableEnergy(placements, slotsByKey, cablesByKey, events);
 
     const craftEvent = this.processManualCrafting();
     if (craftEvent) events.push(craftEvent);
 
-    placements.filter((placement) => placement.machineId === 'turbine').forEach((placement) => {
-      if (this.consume({ Steam: 1 }) || this.consume({ Water: 1 })) {
-        const outputLimit = resolveEnergyRate(slotsByKey.get(hexKey(placement)), 'energy_out') || Math.abs(MACHINES[placement.machineId].power);
-        const generated = Math.min(Math.abs(MACHINES[placement.machineId].power), outputLimit) * ENERGY_TICKS_PER_SECOND;
-        this.powerStored = Math.min(this.powerCapacity, this.powerStored + generated);
-        this.runningLastTick += 1;
-        events.push(`Turbine generated ${generated} EU.`);
-      }
-    });
-
-    placements.filter((placement) => MACHINES[placement.machineId].power >= 0).forEach((placement) => {
-      const result = this.runMachine(placement, slotsByKey.get(hexKey(placement)));
+    placements.filter((placement) => placement.machineId === 'drill').forEach((placement) => {
+      const result = this.runDrill(placement, slotsByKey.get(hexKey(placement)));
       if (result) events.push(result);
     });
+
+    this.updatePowerTotals();
 
     return { events: events.slice(0, 4), running: this.runningLastTick };
   }
@@ -138,8 +164,9 @@ export class FactorySimulation {
   }
 
   canStoreInventoryItem(item: string, placements: MachinePlacement[]): boolean {
-    if ((this.inventory[item] ?? 0) > 0) return true;
-    return this.computeStorageSlotsUsed() < this.computeStorageSlotsCapacity(placements);
+    void item;
+    void placements;
+    return true;
   }
 
   startManualRecipe(recipeId: string): string {
@@ -174,11 +201,31 @@ export class FactorySimulation {
     return `Queued ${recipe.name} with ${plan.recipes.length - 1} prerequisite crafts.`;
   }
 
-  crankManualGenerator(): string {
-    if (this.manualGeneratorSeconds >= MAX_MANUAL_GENERATOR_SECONDS) return 'Manual generator work buffer is full at 60 seconds.';
+  crankManualGenerator(machineKey: string): string {
+    const state = this.machineStates.get(machineKey);
+    if (!state) return 'Select a placed manual generator first.';
+    if (state.workSeconds >= MAX_MANUAL_GENERATOR_SECONDS) return 'Manual generator work buffer is full at 60 seconds.';
 
-    this.manualGeneratorSeconds = Math.min(MAX_MANUAL_GENERATOR_SECONDS, this.manualGeneratorSeconds + 10);
-    return `Manual generator cranked: 32 EU/t for 10 seconds (${this.manualGeneratorSeconds}s buffered).`;
+    state.workSeconds = Math.min(MAX_MANUAL_GENERATOR_SECONDS, state.workSeconds + 10);
+    return `Manual generator cranked: 32 EU/t for 10 seconds (${state.workSeconds}s buffered).`;
+  }
+
+  collectMachineBuffer(machineKey: string): string {
+    const state = this.machineStates.get(machineKey);
+    const buffer = state?.itemBuffer;
+    if (!buffer || !buffer.item || buffer.amount <= 0) return 'Machine output buffer is empty.';
+
+    const amount = buffer.amount;
+    const item = buffer.item;
+    this.produce({ [item]: amount });
+    buffer.item = null;
+    buffer.amount = 0;
+    state.status = `Collected ${amount} ${item}.`;
+    return `Collected ${amount} ${item}.`;
+  }
+
+  getMachineState(placement: MachinePlacement): MachineStateSnapshot {
+    return this.snapshotMachineState(this.ensureMachineState(placement));
   }
 
   cancelManualCraftJob(jobId: number): string {
@@ -196,8 +243,8 @@ export class FactorySimulation {
   }
 
   getSnapshot(placements: MachinePlacement[]): FactorySnapshot {
-    this.powerCapacity = this.computePowerCapacity(placements);
-    this.powerStored = Math.min(this.powerStored, this.powerCapacity);
+    this.syncMachineStates(placements);
+    this.updatePowerTotals();
     const meshChannelsCapacity = this.computeMeshChannelsCapacity(placements);
     const meshChannelsUsed = meshChannelsCapacity === 0 ? 0 : Math.min(this.computeMeshChannelsUsed(placements), meshChannelsCapacity);
     const storageSlotsCapacity = this.computeStorageSlotsCapacity(placements);
@@ -212,6 +259,7 @@ export class FactorySimulation {
         .sort(([a], [b]) => a.localeCompare(b)),
       powerStored: this.powerStored,
       powerCapacity: this.powerCapacity,
+      machineStates: Object.fromEntries(placements.map((placement) => [hexKey(placement), this.snapshotMachineState(this.ensureMachineState(placement))])),
       runningLastTick: this.runningLastTick,
       meshChannelsUsed,
       meshChannelsCapacity,
@@ -227,8 +275,8 @@ export class FactorySimulation {
         started: job.started,
       })),
       manualCraftPlans: this.describeManualCraftPlans(),
-      activeNetworkName: storageSlotsCapacity > 0 ? 'Network 1' : 'No storage network',
-      manualGeneratorSeconds: this.manualGeneratorSeconds,
+      activeNetworkName: storageSlotsCapacity > 0 ? 'Workshop cache' : 'No global storage',
+      manualGeneratorSeconds: 0,
       objectiveComplete: (this.inventory['Low-Level Circuit'] ?? 0) > 0,
     };
   }
@@ -347,53 +395,140 @@ export class FactorySimulation {
       .filter(([, amount]) => amount > 0);
   }
 
-  private runMachine(placement: MachinePlacement, slots: SlotGrid | undefined): string | null {
-    const machine = MACHINES[placement.machineId];
-    const recipes = RECIPES_BY_MACHINE.get(placement.machineId);
-    if (!recipes || recipes.length === 0) return null;
+  private runDrill(placement: MachinePlacement, slots: SlotGrid | undefined): string | null {
+    const key = hexKey(placement);
+    const state = this.ensureMachineState(placement);
+    const buffer = state.itemBuffer;
+    if (!buffer) return null;
 
-    const tier = resolveTier(slots);
-    if (machine.power > 0 && tier === 0) return null;
-
-    for (const recipe of recipes) {
-      const result = this.runMachineRecipe(machine.power, recipe, slots);
-      if (result) return result;
+    if (!hasHatch(slots, 'energy_in')) {
+      state.status = 'Needs an installed energy input hatch.';
+      return null;
     }
 
-    return null;
-  }
-
-  private runMachineRecipe(power: number, recipe: (typeof MACHINE_RECIPES)[number], slots: SlotGrid | undefined): string | null {
-    const parallel = Math.min(3, countHatches(slots, 'parallel'));
-    const cycles = 1 + parallel;
-    const inputLimit = resolveEnergyRate(slots, 'energy_in');
-    let usedInputRate = 0;
-    let ranCycles = 0;
-
-    for (let cycle = 0; cycle < cycles; cycle += 1) {
-      const powerCost = Math.max(0, power) * ENERGY_TICKS_PER_SECOND;
-      if (powerCost > this.powerStored) break;
-      if (usedInputRate + power > inputLimit) break;
-      if (!this.hasAvailable(recipe.inputs)) break;
-
-      this.powerStored -= powerCost;
-      usedInputRate += power;
-      this.consume(recipe.inputs);
-      this.produce(recipe.outputs);
-      ranCycles += 1;
+    const deposit = DEPOSIT_BY_KEY.get(key);
+    if (!deposit) {
+      state.status = 'No deposit under drill.';
+      return null;
     }
 
-    if (ranCycles === 0) return null;
+    const depositDef = DEPOSITS[deposit.depositId];
+    if (depositDef.kind === 'fluid') {
+      state.status = 'Fluid deposits require a pump.';
+      return null;
+    }
 
+    if (buffer.item && buffer.item !== depositDef.item) {
+      state.status = `Output buffer already contains ${buffer.item}.`;
+      return null;
+    }
+
+    if (buffer.amount >= buffer.capacity) {
+      state.status = 'Output buffer full.';
+      return null;
+    }
+
+    const powerCost = MACHINES.drill.power * ENERGY_TICKS_PER_SECOND;
+    if (state.energyStored < powerCost) {
+      state.status = 'Waiting for local EU.';
+      return null;
+    }
+
+    state.energyStored -= powerCost;
+    buffer.item = depositDef.item;
+    buffer.amount = Math.min(buffer.capacity, buffer.amount + 1);
+    state.active = true;
+    state.status = `Mined 1 ${depositDef.item}.`;
     this.runningLastTick += 1;
-    return ranCycles > 1 ? `${recipe.message} x${ranCycles}` : recipe.message;
+    return `Rotary drill mined 1 ${depositDef.item}.`;
   }
 
-  private computePowerCapacity(placements: MachinePlacement[]): number {
-    return placements.reduce((total, placement) => {
-      const power = MACHINES[placement.machineId].power;
-      return power < 0 ? total + generatorBatteryCapacity(power) : total;
-    }, 0);
+  private transferCableEnergy(placements: MachinePlacement[], slotsByKey: Map<string, SlotGrid>, cablesByKey: Map<string, CableGrid>, events: string[]): void {
+    const placementByKey = new Map(placements.map((placement) => [hexKey(placement), placement]));
+
+    placements.forEach((placement) => {
+      const machine = MACHINES[placement.machineId];
+      if (machine.power >= 0) return;
+
+      const sourceKey = hexKey(placement);
+      const sourceState = this.ensureMachineState(placement);
+      const sourceSlots = slotsByKey.get(sourceKey);
+
+      (Object.keys(EDGE_DIRECTIONS) as EdgeId[]).forEach((edgeId) => {
+        if (!hasEdgeHatch(sourceSlots, edgeId, 'energy_out')) return;
+
+        const direction = EDGE_DIRECTIONS[edgeId];
+        const targetKey = `${placement.q + direction.q},${placement.r + direction.r}`;
+        const targetPlacement = placementByKey.get(targetKey);
+        if (!targetPlacement) return;
+        if (!isCableConnected(cablesByKey, sourceKey, targetKey, edgeId)) return;
+
+        const targetSlots = slotsByKey.get(targetKey);
+        if (!hasEdgeHatch(targetSlots, OPPOSITE_EDGE[edgeId], 'energy_in')) return;
+
+        const targetState = this.ensureMachineState(targetPlacement);
+        const transfer = Math.min(
+          32 * ENERGY_TICKS_PER_SECOND,
+          sourceState.energyStored,
+          Math.max(0, targetState.energyCapacity - targetState.energyStored),
+        );
+        if (transfer <= 0) return;
+
+        sourceState.energyStored -= transfer;
+        targetState.energyStored += transfer;
+        sourceState.active = true;
+        targetState.status = `Received ${transfer} EU.`;
+        events.push(`Transferred ${transfer} EU to ${MACHINES[targetPlacement.machineId].name}.`);
+      });
+    });
+  }
+
+  private syncMachineStates(placements: MachinePlacement[]): void {
+    const activeKeys = new Set(placements.map((placement) => hexKey(placement)));
+    [...this.machineStates.keys()].forEach((key) => {
+      if (!activeKeys.has(key)) this.machineStates.delete(key);
+    });
+    placements.forEach((placement) => this.ensureMachineState(placement));
+  }
+
+  private ensureMachineState(placement: MachinePlacement): MachineRuntimeState {
+    const key = hexKey(placement);
+    const existing = this.machineStates.get(key);
+    if (existing) return existing;
+
+    const machine = MACHINES[placement.machineId];
+    const state: MachineRuntimeState = {
+      energyStored: 0,
+      energyCapacity: machine.power < 0 ? generatorBatteryCapacity(machine.power) : Math.max(machine.power * ENERGY_TICKS_PER_SECOND, 0),
+      workSeconds: 0,
+      active: false,
+      status: 'Idle',
+      itemBuffer: placement.machineId === 'drill' ? { item: null, amount: 0, capacity: DRILL_BUFFER_CAPACITY } : undefined,
+    };
+    this.machineStates.set(key, state);
+    return state;
+  }
+
+  private snapshotMachineState(state: MachineRuntimeState): MachineStateSnapshot {
+    return {
+      energyStored: state.energyStored,
+      energyCapacity: state.energyCapacity,
+      workSeconds: state.workSeconds,
+      active: state.active,
+      status: state.status,
+      itemBuffer: state.itemBuffer ? { ...state.itemBuffer } : undefined,
+    };
+  }
+
+  private updatePowerTotals(): void {
+    let stored = 0;
+    let capacity = 0;
+    this.machineStates.forEach((state) => {
+      stored += state.energyStored;
+      capacity += state.energyCapacity;
+    });
+    this.powerStored = stored;
+    this.powerCapacity = capacity;
   }
 
   private computeMeshChannelsUsed(placements: MachinePlacement[]): number {
@@ -413,12 +548,8 @@ export class FactorySimulation {
   }
 
   private computeStorageSlotsCapacity(placements: MachinePlacement[]): number {
-    const controllers = placements.filter((placement) => placement.machineId === 'controller' || placement.machineId === 'netctrl').length;
-    if (controllers === 0) return 0;
-
-    const crates = placements.filter((placement) => placement.machineId === 'storage').length;
-    const expanders = placements.filter((placement) => placement.machineId === 'netcap').length;
-    return 32 + crates * 24 + expanders * 16;
+    void placements;
+    return Math.max(32, this.computeStorageSlotsUsed());
   }
 
   private hasAvailable(cost: Inventory | undefined): boolean {
@@ -491,4 +622,18 @@ function addInventory(target: Inventory, source: Inventory | undefined): void {
   Object.entries(source).forEach(([item, amount]) => {
     target[item] = (target[item] ?? 0) + amount;
   });
+}
+
+function hasHatch(slots: SlotGrid | undefined, hatchType: HatchTypeId): boolean {
+  if (!slots) return false;
+  return Object.values(slots).some((edgeSlots) => edgeSlots.includes(hatchType));
+}
+
+function hasEdgeHatch(slots: SlotGrid | undefined, edgeId: EdgeId, hatchType: HatchTypeId): boolean {
+  return slots?.[edgeId]?.includes(hatchType) ?? false;
+}
+
+function isCableConnected(cablesByKey: Map<string, CableGrid>, sourceKey: string, targetKey: string, sourceEdge: EdgeId): boolean {
+  const targetEdge = OPPOSITE_EDGE[sourceEdge];
+  return Boolean(cablesByKey.get(sourceKey)?.[sourceEdge] || cablesByKey.get(targetKey)?.[targetEdge]);
 }
