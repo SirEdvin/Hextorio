@@ -38,6 +38,7 @@ export class GameScene extends Phaser.Scene {
   private lastMessage = 'Click a machine or choose one from Build.';
   private pointerDownAt: Phaser.Math.Vector2 | null = null;
   private cameraScrollAt: Phaser.Math.Vector2 | null = null;
+  private renderQueued = false;
 
   constructor() {
     super('GameScene');
@@ -64,7 +65,6 @@ export class GameScene extends Phaser.Scene {
     this.setupCameraControls();
     this.setCameraBounds();
     this.centerCamera(false);
-    this.renderWorld();
     this.publishHudState();
 
     this.time.addEvent({
@@ -94,13 +94,6 @@ export class GameScene extends Phaser.Scene {
     if (selectedTile) drawHexSelection(ground, selectedTile.x, selectedTile.y);
     this.worldLayer.add(ground);
 
-    sortedTiles.forEach((tile) => {
-      const key = hexKey(tile);
-      const zone = this.add.zone(tile.x, tile.y, WORLD_HEX_SIZE * 2, WORLD_HEX_SIZE * 2 * WORLD_TILT).setInteractive({ cursor: 'pointer' });
-      zone.on('pointerup', (pointer: Phaser.Input.Pointer) => this.handleTilePointerUp(key, pointer));
-      this.worldLayer?.add(zone);
-    });
-
     const deposits = this.add.graphics();
     sortedTiles.forEach((tile) => {
       const key = hexKey(tile);
@@ -121,18 +114,14 @@ export class GameScene extends Phaser.Scene {
     });
     this.worldLayer.add(machines);
 
-    sortedTiles.forEach((tile) => {
-      const key = hexKey(tile);
-      if (!placementByKey.has(key)) return;
-      const zone = this.add.zone(tile.x, tile.y - 26, 104, 112).setInteractive({ cursor: 'pointer' });
-      zone.on('pointerup', (pointer: Phaser.Input.Pointer) => this.handleTilePointerUp(key, pointer));
-      this.worldLayer?.add(zone);
-    });
   }
 
   private handleTilePointerUp(key: string, pointer: Phaser.Input.Pointer): void {
     if (this.hudPage !== 'world') return;
     if (this.wasDragged(pointer)) return;
+
+    const tile = MAP_TILE_BY_KEY.get(key);
+    if (!tile) return;
 
     const existingPlacement = this.placements.find((placement) => hexKey(placement) === key);
     const deposit = DEPOSIT_BY_KEY.get(key);
@@ -145,9 +134,6 @@ export class GameScene extends Phaser.Scene {
         this.publishHudState();
         return;
       }
-
-      const tile = MAP_TILE_BY_KEY.get(key);
-      if (!tile) return;
 
       const buildItem = BUILD_ITEM_BY_MACHINE_ID[this.buildMachineId];
       if (buildItem && !this.simulation.consumeInventoryItem(buildItem)) {
@@ -228,7 +214,7 @@ export class GameScene extends Phaser.Scene {
 
     this.input.on('wheel', (_pointer: Phaser.Input.Pointer, _objects: Phaser.GameObjects.GameObject[], _dx: number, dy: number) => {
       camera.setZoom(Phaser.Math.Clamp(camera.zoom - dy * 0.001, 0.65, 1.65));
-      this.renderWorld();
+      this.queueWorldRender();
     });
 
     this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
@@ -243,10 +229,12 @@ export class GameScene extends Phaser.Scene {
       if (Math.abs(dx) + Math.abs(dy) < 5) return;
       camera.scrollX = this.cameraScrollAt.x - dx / camera.zoom;
       camera.scrollY = this.cameraScrollAt.y - dy / camera.zoom;
-      this.renderWorld();
     });
 
-    this.input.on('pointerup', () => {
+    this.input.on('pointerup', (pointer: Phaser.Input.Pointer) => {
+      const dragged = this.wasDragged(pointer);
+      if (!dragged) this.handleWorldPointerUp(pointer);
+      if (dragged) this.queueWorldRender();
       this.time.delayedCall(0, () => {
         this.pointerDownAt = null;
         this.cameraScrollAt = null;
@@ -257,6 +245,23 @@ export class GameScene extends Phaser.Scene {
   private wasDragged(pointer: Phaser.Input.Pointer): boolean {
     if (!this.pointerDownAt) return false;
     return Math.abs(pointer.x - this.pointerDownAt.x) + Math.abs(pointer.y - this.pointerDownAt.y) > 8;
+  }
+
+  private handleWorldPointerUp(pointer: Phaser.Input.Pointer): void {
+    if (this.hudPage !== 'world') return;
+
+    const worldPoint = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
+    const axial = this.roundAxial(this.worldToAxial(worldPoint.x, worldPoint.y));
+    this.handleTilePointerUp(`${axial.q},${axial.r}`, pointer);
+  }
+
+  private queueWorldRender(): void {
+    if (this.renderQueued) return;
+    this.renderQueued = true;
+    this.time.delayedCall(0, () => {
+      this.renderQueued = false;
+      this.renderWorld();
+    });
   }
 
   private centerCamera(animated = true): void {
@@ -344,6 +349,24 @@ export class GameScene extends Phaser.Scene {
     const q = x / (WORLD_HEX_SIZE * 1.5);
     const r = y / (WORLD_HEX_SIZE * Math.sqrt(3) * WORLD_TILT) - q / 2;
     return { q, r };
+  }
+
+  private roundAxial(coord: { q: number; r: number }): { q: number; r: number } {
+    const x = coord.q;
+    const z = coord.r;
+    const y = -x - z;
+    let rx = Math.round(x);
+    let ry = Math.round(y);
+    let rz = Math.round(z);
+    const xDiff = Math.abs(rx - x);
+    const yDiff = Math.abs(ry - y);
+    const zDiff = Math.abs(rz - z);
+
+    if (xDiff > yDiff && xDiff > zDiff) rx = -ry - rz;
+    else if (yDiff > zDiff) ry = -rx - rz;
+    else rz = -rx - ry;
+
+    return { q: rx, r: rz };
   }
 
   private setCameraBounds(): void {
