@@ -56,11 +56,22 @@ export class HudController {
         <div class="brand-mark" aria-hidden="true"></div>
         <div class="brand-copy">
           <strong>Hextorio</strong>
-          <span>alpha 0.2.0 Three.js prototype</span>
+          <span>alpha 0.2.0</span>
         </div>
-        <div class="top-stat"><span>Power</span><b>${Math.round(state.powerStored)} / ${state.powerCapacity} EU</b><i style="--value:${powerPercent}%"></i></div>
-        <div class="top-stat"><span>Mesh</span><b>${state.meshChannelsUsed} / ${state.meshChannelsCapacity} ch</b><i style="--value:${Math.round((state.meshChannelsUsed / Math.max(1, state.meshChannelsCapacity)) * 100)}%"></i></div>
-        <div class="top-stat"><span>Build</span><b>${escapeHtml(build)}</b></div>
+        <nav class="tabs" aria-label="Main sections">
+          <span class="tab active">World</span>
+          <span class="tab">Logistics</span>
+          <span class="tab">Research</span>
+          <span class="tab">Mesh</span>
+        </nav>
+        <div class="topbar-spacer"></div>
+        <div class="variant-switch"><span class="active">Cozy</span><span>Three.js</span></div>
+        <div class="resource-strip">
+          <span class="resource"><i class="resource-dot power"></i>Power <b>${Math.round(state.powerStored)} / ${state.powerCapacity}</b><em style="--value:${powerPercent}%"></em></span>
+          <span class="resource"><i class="resource-dot heat"></i>Heat <b>62%</b></span>
+          <span class="resource"><i class="resource-dot mesh"></i>Mesh <b>${state.meshChannelsUsed}/${state.meshChannelsCapacity}</b></span>
+        </div>
+        <span class="build-readout">Build <b>${escapeHtml(build)}</b></span>
         <button class="hud-button" data-center-camera type="button">Center</button>
         ${state.buildMachineId ? '<button class="hud-button warm" data-cancel-build type="button">Cancel build</button>' : ''}
       </header>

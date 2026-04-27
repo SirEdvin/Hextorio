@@ -11,36 +11,43 @@ import {
   slotsForMachine,
   TERRAINS,
   type DepositPlacement,
+  type DepositDef,
   type MachineDef,
   type MachineFamily,
   type MachineId,
   type MachinePlacement,
   type MapTile,
   type SlotGrid,
+  type TerrainDef,
 } from '../data';
-import { hexKey, hexToPixel } from '../hex';
+import { hexKey, hexToPixel, isoProject } from '../hex';
 import { FactorySimulation } from '../systems/factory';
 import { HudController } from '../../ui/hud';
 
 interface PositionedTile extends MapTile {
   x: number;
-  z: number;
+  y: number;
+  screenY: number;
 }
 
-const HEX_RADIUS = 56;
-const DEPTH_SCALE = 0.86;
-const TILE_HEIGHT = 8;
-const CAMERA_OFFSET = new THREE.Vector3(0, 620, 680);
+const HEX_SIZE = 55;
+const ISO_TILT = 0.6;
+const MACHINE_WIDTH = 104;
+const MACHINE_HEIGHT = 88;
+const MACHINE_TEXTURE_WIDTH = 130;
+const MACHINE_TEXTURE_HEIGHT = 110;
 
 const COLORS = {
   shadow: 0x2d2016,
+  ink: 0x2c251d,
   slate1: 0x667080,
   slate2: 0x48515e,
   slate3: 0x303741,
   slateEdge: 0x202631,
   plinthTop: 0xc99b62,
-  plinthSide: 0x916746,
-  plinthDark: 0x664b38,
+  plinth1: 0xb68052,
+  plinth2: 0x8f684a,
+  plinth3: 0x70523e,
   cyan: 0x75d8ea,
   cyanGlow: 0xb8f4ff,
   heat: 0xf28c45,
@@ -50,8 +57,9 @@ const COLORS = {
   violetGlow: 0xd0a4ff,
   power: 0xf58b4a,
   logistics: 0xd9a85f,
-  glass: 0x76c2dc,
+  panel: 0x3d342d,
   plate: 0xd6cba5,
+  water: 0x6ec3df,
 };
 
 const TIER_LEDS: Record<number, number> = {
@@ -63,13 +71,16 @@ const TIER_LEDS: Record<number, number> = {
   5: 0xffffff,
 };
 
+const machineTextureCache = new Map<string, THREE.CanvasTexture>();
+const depositTextureCache = new Map<string, THREE.CanvasTexture>();
+
 export class ThreeGame {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
-  private readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 3000);
+  private readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 2000);
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointer = new THREE.Vector2();
-  private readonly cameraTarget = new THREE.Vector3(0, 0, 35);
+  private readonly cameraTarget = new THREE.Vector2(0, 8);
   private readonly simulation = new FactorySimulation();
   private readonly hud: HudController;
   private readonly raycastTargets: THREE.Object3D[] = [];
@@ -82,7 +93,7 @@ export class ThreeGame {
   private selectedKey: string | null = '0,0';
   private buildMachineId: MachineId | null = null;
   private lastMessage = 'Click a machine or choose one from Build.';
-  private dragStart: { x: number; y: number; target: THREE.Vector3 } | null = null;
+  private dragStart: { x: number; y: number; target: THREE.Vector2 } | null = null;
   private didDrag = false;
   private zoom = 1;
 
@@ -90,11 +101,10 @@ export class ThreeGame {
     private readonly gameRoot: HTMLElement,
     hudRoot: HTMLElement,
   ) {
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    this.renderer.setClearColor(0x7f9f5e, 1);
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.setClearColor(0x000000, 0);
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.gameRoot.replaceChildren(this.renderer.domElement);
 
     this.hud = new HudController(hudRoot, {
@@ -109,7 +119,6 @@ export class ThreeGame {
     this.slotsByKey.clear();
     this.placements.forEach((placement) => this.slotsByKey.set(hexKey(placement), slotsForMachine(placement.machineId)));
 
-    this.setupScene();
     this.bindEvents();
     this.resize();
     this.centerCamera(false);
@@ -126,43 +135,18 @@ export class ThreeGame {
   }
 
   destroy(): void {
+    const canvas = this.renderer.domElement;
     window.clearInterval(this.simulationId);
     window.cancelAnimationFrame(this.frameId);
     window.removeEventListener('resize', this.resize);
+    canvas.removeEventListener('pointerdown', this.onPointerDown);
+    canvas.removeEventListener('pointermove', this.onPointerMove);
+    canvas.removeEventListener('pointerup', this.onPointerUp);
+    canvas.removeEventListener('pointerleave', this.onPointerLeave);
+    canvas.removeEventListener('wheel', this.onWheel);
     this.disposeObject(this.worldGroup);
     this.renderer.dispose();
     this.gameRoot.replaceChildren();
-  }
-
-  private setupScene(): void {
-    this.scene.background = new THREE.Color(0x7f9f5e);
-    this.scene.fog = new THREE.Fog(0x7f9f5e, 900, 1800);
-
-    const hemisphere = new THREE.HemisphereLight(0xfff1d2, 0x314455, 1.45);
-    this.scene.add(hemisphere);
-
-    const keyLight = new THREE.DirectionalLight(0xffffff, 1.9);
-    keyLight.position.set(-260, 560, 340);
-    keyLight.castShadow = true;
-    keyLight.shadow.mapSize.set(2048, 2048);
-    keyLight.shadow.camera.left = -700;
-    keyLight.shadow.camera.right = 700;
-    keyLight.shadow.camera.top = 700;
-    keyLight.shadow.camera.bottom = -700;
-    this.scene.add(keyLight);
-
-    const fillLight = new THREE.DirectionalLight(0x85d8ff, 0.45);
-    fillLight.position.set(420, 260, -300);
-    this.scene.add(fillLight);
-
-    const ground = new THREE.Mesh(
-      new THREE.PlaneGeometry(1800, 1500),
-      new THREE.MeshStandardMaterial({ color: 0x7f9f5e, roughness: 1 }),
-    );
-    ground.rotation.x = -Math.PI / 2;
-    ground.position.y = -TILE_HEIGHT - 0.5;
-    ground.receiveShadow = true;
-    this.scene.add(ground);
   }
 
   private bindEvents(): void {
@@ -179,14 +163,14 @@ export class ThreeGame {
   private readonly resize = (): void => {
     const width = Math.max(1, this.gameRoot.clientWidth);
     const height = Math.max(1, this.gameRoot.clientHeight);
-    const aspect = width / height;
-    const viewHeight = 560;
 
-    this.camera.left = -viewHeight * aspect;
-    this.camera.right = viewHeight * aspect;
-    this.camera.top = viewHeight;
-    this.camera.bottom = -viewHeight;
+    this.camera.left = -width / 2;
+    this.camera.right = width / 2;
+    this.camera.top = height / 2;
+    this.camera.bottom = -height / 2;
     this.camera.zoom = this.zoom;
+    this.camera.position.set(this.cameraTarget.x, this.cameraTarget.y, 1000);
+    this.camera.lookAt(this.cameraTarget.x, this.cameraTarget.y, 0);
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height, false);
   };
@@ -203,357 +187,59 @@ export class ThreeGame {
     this.raycastTargets.length = 0;
 
     const positionedTiles = this.getPositionedTiles();
-    const sortedTiles = [...positionedTiles].sort((a, b) => a.z - b.z || a.r - b.r);
+    const sortedTiles = [...positionedTiles].sort((a, b) => a.screenY - b.screenY || a.r - b.r);
     const placementByKey = new Map(this.placements.map((placement) => [hexKey(placement), placement]));
     const depositByKey = new Map(DEPOSIT_PLACEMENTS.map((deposit) => [hexKey(deposit), deposit]));
 
-    sortedTiles.forEach((tile) => {
+    sortedTiles.forEach((tile, index) => {
       const key = hexKey(tile);
       const terrain = TERRAINS[tile.terrain];
-      const tileMesh = createHexPrism(HEX_RADIUS, TILE_HEIGHT, terrain.base, terrain.edge);
-      tileMesh.position.set(tile.x, -TILE_HEIGHT / 2, tile.z);
-      tileMesh.receiveShadow = true;
-      tileMesh.userData.key = key;
+      const tileMesh = createHexTileMesh(terrain, key === this.selectedKey);
+      tileMesh.position.set(tile.x, tile.y, 0);
+      tileMesh.renderOrder = index * 10;
+      markInteractive(tileMesh, key);
       this.worldGroup.add(tileMesh);
       this.raycastTargets.push(tileMesh);
 
-      this.addTerrainMarks(tile, terrain.accent, terrain.edge);
+      const details = createTerrainDetails(terrain, key);
+      details.position.set(tile.x, tile.y, 1);
+      details.renderOrder = index * 10 + 1;
+      this.worldGroup.add(details);
 
       if (key === this.selectedKey) {
-        const ring = createHexLine(HEX_RADIUS + 4, COLORS.cyan, 3);
-        ring.position.set(tile.x, 2, tile.z);
+        const ring = createHexLine(HEX_SIZE + 4, COLORS.cyan, 0.96, 2);
+        ring.position.set(tile.x, tile.y, 4);
+        ring.renderOrder = index * 10 + 8;
         this.worldGroup.add(ring);
       }
     });
 
-    sortedTiles.forEach((tile) => {
+    sortedTiles.forEach((tile, index) => {
       const key = hexKey(tile);
       const deposit = depositByKey.get(key);
       if (!deposit || placementByKey.has(key)) return;
-      this.worldGroup.add(this.createDeposit(tile, deposit));
+      const depositMesh = createDepositMesh(deposit, key);
+      depositMesh.position.set(tile.x, tile.y + 4, 8);
+      depositMesh.renderOrder = index * 10 + 4;
+      this.worldGroup.add(depositMesh);
+      this.raycastTargets.push(depositMesh);
     });
 
-    sortedTiles.forEach((tile) => {
+    sortedTiles.forEach((tile, index) => {
       const key = hexKey(tile);
       const placement = placementByKey.get(key);
       if (!placement) return;
 
       const slots = this.slotsByKey.get(key);
-      const group = this.createMachine(tile, MACHINES[placement.machineId], resolveTier(slots), slots, key === this.selectedKey);
-      markInteractive(group, key);
-      this.raycastTargets.push(group);
+      const machine = MACHINES[placement.machineId];
+      const group = createMachineGroup(machine, resolveTier(slots), slots, key === this.selectedKey, key);
+      group.position.set(tile.x, tile.y + 22, 12);
+      group.renderOrder = index * 10 + 6;
       this.worldGroup.add(group);
+      this.raycastTargets.push(group);
     });
 
     this.scene.add(this.worldGroup);
-  }
-
-  private createDeposit(tile: PositionedTile, placement: DepositPlacement): THREE.Group {
-    const deposit = DEPOSITS[placement.depositId];
-    const group = new THREE.Group();
-    group.position.set(tile.x, 1, tile.z);
-    markInteractive(group, hexKey(tile));
-    this.raycastTargets.push(group);
-
-    const shadow = new THREE.Mesh(
-      new THREE.CircleGeometry(24, 24),
-      new THREE.MeshBasicMaterial({ color: COLORS.shadow, transparent: true, opacity: 0.22, depthWrite: false }),
-    );
-    shadow.rotation.x = -Math.PI / 2;
-    shadow.scale.z = 0.42;
-    shadow.position.y = 0.2;
-    group.add(shadow);
-
-    if (deposit.kind === 'crystal') {
-      for (let i = 0; i < placement.richness + 1; i += 1) {
-        const angle = (Math.PI * 2 * i) / (placement.richness + 1) + 0.25;
-        const crystal = new THREE.Mesh(
-          new THREE.ConeGeometry(5 + i, 30 + i * 3, 4),
-          material(deposit.color, 0.5),
-        );
-        crystal.position.set(Math.cos(angle) * 12, 15, Math.sin(angle) * 8);
-        crystal.rotation.y = angle;
-        crystal.castShadow = true;
-        group.add(crystal);
-      }
-      return group;
-    }
-
-    for (let i = 0; i < placement.richness + 1; i += 1) {
-      const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(8 + i, 0), material(deposit.color, 0.9));
-      rock.position.set((i - placement.richness / 2) * 12, 7 + i, i % 2 === 0 ? 5 : -3);
-      rock.scale.set(1.25, 0.75, 1);
-      rock.rotation.set(i * 0.4, i * 0.8, i * 0.2);
-      rock.castShadow = true;
-      group.add(rock);
-
-      const vein = new THREE.Mesh(new THREE.BoxGeometry(9, 1.2, 2), material(deposit.spec, 0.25));
-      vein.position.copy(rock.position).add(new THREE.Vector3(-1, 5, 0));
-      vein.rotation.set(0.2, i * 0.7, 0.45);
-      group.add(vein);
-    }
-
-    return group;
-  }
-
-  private createMachine(
-    tile: PositionedTile,
-    machine: MachineDef,
-    tier: number,
-    slots: SlotGrid | undefined,
-    selected: boolean,
-  ): THREE.Group {
-    const group = new THREE.Group();
-    group.position.set(tile.x, 1, tile.z);
-
-    const base = createHexPrism(35, 18, COLORS.plinthTop, COLORS.plinthSide);
-    base.position.y = 10;
-    base.castShadow = true;
-    base.receiveShadow = true;
-    group.add(base);
-
-    const trim = createHexLine(36.5, trimColorFor(machine.family), 2.4 + Math.min(2, tier * 0.3));
-    trim.position.y = 15.5;
-    group.add(trim);
-
-    const ledColor = TIER_LEDS[tier] ?? TIER_LEDS[0];
-    for (let i = 0; i < Math.min(5, tier); i += 1) {
-      const notch = box(4, 3, 5, ledColor);
-      const x = -12 + i * 6;
-      notch.position.set(x, 20.5, 29);
-      group.add(notch);
-    }
-
-    const panel = box(11, 7, 2, COLORS.slateEdge);
-    panel.position.set(0, 10.5, 36);
-    group.add(panel);
-    const led = sphere(1.8, ledColor);
-    led.position.set(-2.5, 11.2, 37.5);
-    group.add(led);
-
-    this.addRig(group, machine.id);
-
-    if (selected && slots) this.addHatchRing(group, slots);
-    return group;
-  }
-
-  private addRig(group: THREE.Group, id: MachineId): void {
-    switch (id) {
-      case 'smelter': {
-        addPosts(group, 32);
-        const bowl = cylinder(22, 18, 10, 32, COLORS.slate3);
-        bowl.position.y = 35;
-        bowl.scale.z = 0.62;
-        group.add(bowl);
-        const heat = cylinder(16, 16, 1.2, 32, COLORS.heat);
-        heat.position.y = 41;
-        heat.scale.z = 0.62;
-        group.add(heat);
-        const glow = sphere(5, COLORS.heatLight);
-        glow.position.set(0, 44, 0);
-        group.add(glow);
-        break;
-      }
-      case 'macerator': {
-        addGear(group, 0, 38, 0, 17, COLORS.slate1, COLORS.cyan);
-        const hopper = box(22, 18, 20, COLORS.slate2);
-        hopper.position.set(-30, 35, 0);
-        hopper.rotation.z = -0.18;
-        group.add(hopper);
-        break;
-      }
-      case 'assembler': {
-        const mast = box(6, 42, 6, COLORS.slate2);
-        mast.position.y = 41;
-        group.add(mast);
-        addArm(group, -24, 50, -8, -0.42);
-        addArm(group, 24, 50, -8, 0.42);
-        const node = sphere(7, COLORS.slate1);
-        node.position.y = 64;
-        group.add(node);
-        const core = sphere(3, COLORS.cyan);
-        core.position.y = 64;
-        group.add(core);
-        break;
-      }
-      case 'centrifuge': {
-        for (let i = 0; i < 5; i += 1) {
-          const ring = cylinder(14 - i * 0.7, 14 - i * 0.7, 5, 32, i % 2 ? COLORS.slate2 : COLORS.slate1);
-          ring.position.y = 27 + i * 6;
-          ring.scale.z = 0.72;
-          group.add(ring);
-        }
-        const cap = sphere(5, 0xf4e5b8);
-        cap.position.y = 59;
-        group.add(cap);
-        break;
-      }
-      case 'reactor': {
-        addTank(group, -9, 42, 0, COLORS.glass);
-        const pipe = cylinder(3, 3, 24, 12, COLORS.slate2);
-        pipe.rotation.z = Math.PI / 2;
-        pipe.position.set(17, 44, 0);
-        group.add(pipe);
-        const valve = sphere(6, COLORS.heatDeep);
-        valve.position.set(31, 44, 0);
-        group.add(valve);
-        break;
-      }
-      case 'bender': {
-        const press = box(8, 36, 10, COLORS.slate3);
-        press.position.y = 49;
-        group.add(press);
-        const hammer = box(34, 8, 18, COLORS.slate1);
-        hammer.position.y = 31;
-        group.add(hammer);
-        const sheet = box(38, 3, 18, COLORS.plate);
-        sheet.position.set(0, 24, 0);
-        sheet.rotation.z = -0.18;
-        group.add(sheet);
-        break;
-      }
-      case 'rolling': {
-        addRoller(group, 35);
-        addRoller(group, 24);
-        const sheet = box(62, 3, 20, COLORS.plate);
-        sheet.position.y = 29;
-        group.add(sheet);
-        break;
-      }
-      case 'orewasher': {
-        const trough = box(54, 18, 30, COLORS.slate2);
-        trough.position.y = 31;
-        trough.scale.set(1, 0.8, 1);
-        group.add(trough);
-        const water = box(46, 2, 22, 0x6ec3df);
-        water.position.y = 41;
-        group.add(water);
-        addGear(group, -13, 48, 0, 6, 0xb29972, COLORS.cyan);
-        addGear(group, 13, 48, 0, 6, 0xb29972, COLORS.cyan);
-        break;
-      }
-      case 'drill': {
-        const motor = box(30, 26, 25, COLORS.slate2);
-        motor.position.y = 45;
-        group.add(motor);
-        const top = box(31, 6, 26, COLORS.slate1);
-        top.position.y = 58;
-        group.add(top);
-        const shaft = cylinder(3, 3, 14, 12, COLORS.slate3);
-        shaft.position.y = 25;
-        group.add(shaft);
-        const bit = cylinder(5, 1, 25, 6, COLORS.slate1);
-        bit.position.y = 11;
-        group.add(bit);
-        break;
-      }
-      case 'excavator': {
-        const cab = box(26, 18, 24, COLORS.slate2);
-        cab.position.y = 33;
-        group.add(cab);
-        addBoom(group);
-        break;
-      }
-      case 'pump': {
-        const dome = sphere(18, COLORS.slate1);
-        dome.scale.y = 0.8;
-        dome.position.y = 38;
-        group.add(dome);
-        const band = createHexLine(18, COLORS.cyan, 2);
-        band.position.y = 40;
-        group.add(band);
-        const pipe = cylinder(3.5, 3.5, 28, 12, COLORS.slate2);
-        pipe.rotation.z = Math.PI / 2;
-        pipe.position.set(28, 31, 3);
-        group.add(pipe);
-        break;
-      }
-      case 'controller': {
-        const cup = cylinder(13, 10, 8, 24, COLORS.slate3);
-        cup.position.y = 27;
-        group.add(cup);
-        const orb = sphere(13, COLORS.violet);
-        orb.position.y = 49;
-        group.add(orb);
-        const glint = sphere(4, COLORS.violetGlow);
-        glint.position.set(-4, 54, 6);
-        group.add(glint);
-        break;
-      }
-      case 'netctrl':
-      case 'netcap': {
-        const rack = box(30, 42, 24, COLORS.slate3);
-        rack.position.y = 45;
-        group.add(rack);
-        for (let i = 0; i < 5; i += 1) {
-          const bay = box(22, 3, 2, COLORS.slate1);
-          bay.position.set(0, 29 + i * 7, 13);
-          group.add(bay);
-          const status = sphere(1.4, i < 3 ? COLORS.violetGlow : 0x695278);
-          status.position.set(-9, 29 + i * 7, 15);
-          group.add(status);
-        }
-        break;
-      }
-      case 'storage': {
-        const crate = box(42, 32, 32, 0xd9d0b5);
-        crate.position.y = 38;
-        group.add(crate);
-        const band = box(43, 5, 34, COLORS.cyan);
-        band.position.y = 38;
-        group.add(band);
-        const cube = box(15, 15, 15, COLORS.slate1);
-        cube.position.y = 62;
-        cube.rotation.y = Math.PI / 4;
-        group.add(cube);
-        break;
-      }
-      case 'turbine': {
-        const body = box(58, 18, 26, COLORS.slate2);
-        body.position.y = 33;
-        group.add(body);
-        addHorizontalCylinder(group, -14, 43, 0, 9, 18, COLORS.slate1, COLORS.cyan);
-        addHorizontalCylinder(group, 12, 43, 0, 9, 18, COLORS.slate1, COLORS.power);
-        break;
-      }
-    }
-  }
-
-  private addHatchRing(group: THREE.Group, slots: SlotGrid): void {
-    const ring = 56;
-    EDGES.forEach((edge) => {
-      [-1, 0, 1].forEach((offset, slotIndex) => {
-        const angle = (Math.PI / 180) * (edge.angle + offset * 18);
-        const typeId = slots[edge.id]?.[slotIndex] ?? 'empty';
-        const hatch = HATCH_TYPES[typeId];
-        const chip = box(7, 5, 7, hatch.color);
-        chip.position.set(Math.sin(angle) * ring, 20, -Math.cos(angle) * ring);
-        chip.castShadow = true;
-        group.add(chip);
-      });
-    });
-  }
-
-  private addTerrainMarks(tile: PositionedTile, accent: number, edge: number): void {
-    const key = hexKey(tile);
-    const terrain = TERRAINS[tile.terrain];
-    const markGroup = new THREE.Group();
-    markGroup.position.set(tile.x, 1.1, tile.z);
-    markGroup.userData.key = key;
-
-    if (terrain.id === 'water') {
-      markGroup.add(line([[-24, 0, -6], [-8, 0, -10], [8, 0, -5], [24, 0, -8]], accent));
-      markGroup.add(line([[-18, 0, 12], [-5, 0, 7], [7, 0, 12], [22, 0, 9]], accent));
-    } else if (terrain.id === 'grass') {
-      [[-24, -5], [-7, 10], [18, -5], [26, 12]].forEach(([x, z]) => {
-        markGroup.add(line([[x, 0, z], [x + 2, 0, z - 7]], accent));
-      });
-    } else if (terrain.id === 'rock') {
-      markGroup.add(line([[-30, 0, -2], [-14, 0, 8], [-4, 0, -5]], edge));
-      markGroup.add(line([[8, 0, 13], [27, 0, 2]], edge));
-    }
-
-    this.worldGroup.add(markGroup);
   }
 
   private readonly onPointerDown = (event: PointerEvent): void => {
@@ -570,14 +256,12 @@ export class ThreeGame {
     if (!this.dragStart) return;
 
     const dx = event.clientX - this.dragStart.x;
-    const dz = event.clientY - this.dragStart.y;
-    if (Math.abs(dx) + Math.abs(dz) < 5) return;
+    const dy = event.clientY - this.dragStart.y;
+    if (Math.abs(dx) + Math.abs(dy) < 5) return;
 
     this.didDrag = true;
-    const visibleWidth = (this.camera.right - this.camera.left) / this.camera.zoom;
-    const visibleHeight = (this.camera.top - this.camera.bottom) / this.camera.zoom;
-    this.cameraTarget.x = this.dragStart.target.x - (dx / this.gameRoot.clientWidth) * visibleWidth;
-    this.cameraTarget.z = this.dragStart.target.z - (dz / this.gameRoot.clientHeight) * visibleHeight * 1.35;
+    this.cameraTarget.x = this.dragStart.target.x - dx / this.zoom;
+    this.cameraTarget.y = this.dragStart.target.y + dy / this.zoom;
     this.updateCameraPosition();
   };
 
@@ -599,7 +283,7 @@ export class ThreeGame {
 
   private readonly onWheel = (event: WheelEvent): void => {
     event.preventDefault();
-    this.zoom = THREE.MathUtils.clamp(this.zoom - event.deltaY * 0.001, 0.55, 1.8);
+    this.zoom = THREE.MathUtils.clamp(this.zoom - event.deltaY * 0.001, 0.65, 1.65);
     this.camera.zoom = this.zoom;
     this.camera.updateProjectionMatrix();
   };
@@ -663,7 +347,7 @@ export class ThreeGame {
   }
 
   private centerCamera(animated = true): void {
-    this.cameraTarget.set(0, 0, 35);
+    this.cameraTarget.set(0, 8);
     this.zoom = 1;
     this.camera.zoom = this.zoom;
     this.camera.updateProjectionMatrix();
@@ -674,8 +358,8 @@ export class ThreeGame {
   }
 
   private updateCameraPosition(): void {
-    this.camera.position.copy(this.cameraTarget).add(CAMERA_OFFSET);
-    this.camera.lookAt(this.cameraTarget);
+    this.camera.position.set(this.cameraTarget.x, this.cameraTarget.y, 1000);
+    this.camera.lookAt(this.cameraTarget.x, this.cameraTarget.y, 0);
   }
 
   private publishHudState(): void {
@@ -700,8 +384,9 @@ export class ThreeGame {
 
   private getPositionedTiles(): PositionedTile[] {
     return MAP_TILES.map((tile) => {
-      const pixel = hexToPixel(tile.q, tile.r, HEX_RADIUS);
-      return { ...tile, x: pixel.x, z: pixel.y * DEPTH_SCALE };
+      const pixel = hexToPixel(tile.q, tile.r, HEX_SIZE);
+      const projected = isoProject(pixel.x, pixel.y, ISO_TILT);
+      return { ...tile, x: projected.x, y: -projected.y, screenY: projected.y };
     });
   }
 
@@ -716,25 +401,382 @@ export class ThreeGame {
   }
 }
 
-function createHexPrism(radius: number, height: number, topColor: number, sideColor: number): THREE.Mesh {
-  const geometry = new THREE.CylinderGeometry(radius, radius, height, 6, 1, false, 0);
-  const mesh = new THREE.Mesh(geometry, [material(sideColor, 1), material(topColor, 0.95), material(sideColor, 1)]);
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
+function createHexTileMesh(terrain: TerrainDef, selected: boolean): THREE.Group {
+  const group = new THREE.Group();
+  const points = flatHexPoints(HEX_SIZE, ISO_TILT);
+  const shape = new THREE.Shape(points.map((point) => new THREE.Vector2(point.x, point.y)));
+  const fill = new THREE.Mesh(shapeGeometry(shape), basicMaterial(terrain.base));
+  fill.userData.isTile = true;
+  group.add(fill);
+
+  const outline = createLineLoop(points, terrain.edge, 0.78);
+  outline.position.z = 0.2;
+  group.add(outline);
+
+  const highlight = createLine([
+    points[3],
+    points[2],
+    points[1],
+    points[0],
+  ], terrain.accent, 0.28);
+  highlight.position.z = 0.3;
+  group.add(highlight);
+
+  if (selected) {
+    const glow = createLineLoop(flatHexPoints(HEX_SIZE + 8, ISO_TILT), COLORS.cyanGlow, 0.34);
+    glow.position.z = 0.5;
+    group.add(glow);
+  }
+
+  return group;
+}
+
+function createTerrainDetails(terrain: TerrainDef, key: string): THREE.Group {
+  const group = new THREE.Group();
+  group.userData.key = key;
+
+  if (terrain.id === 'water') {
+    group.add(createLine([{ x: -24, y: 5 }, { x: -10, y: 9 }, { x: 4, y: 5 }, { x: 20, y: 8 }], terrain.accent, 0.55));
+    group.add(createLine([{ x: -18, y: -11 }, { x: -4, y: -7 }, { x: 10, y: -11 }, { x: 24, y: -8 }], terrain.accent, 0.45));
+  } else if (terrain.id === 'grass') {
+    [[-24, 3], [-7, -10], [18, 4], [28, -14], [6, 16]].forEach(([x, y]) => {
+      group.add(createLine([{ x, y }, { x: x + 2, y: y + 7 }], terrain.accent, 0.55));
+      group.add(createLine([{ x: x + 3, y }, { x: x + 5, y: y + 6 }], terrain.accent, 0.45));
+    });
+  } else if (terrain.id === 'rock') {
+    group.add(createLine([{ x: -30, y: 2 }, { x: -14, y: -8 }, { x: -4, y: 5 }], terrain.edge, 0.48));
+    group.add(createLine([{ x: 8, y: -13 }, { x: 27, y: -2 }], terrain.edge, 0.42));
+  } else if (terrain.id === 'sand' || terrain.id === 'dirt' || terrain.id === 'shore') {
+    [[-22, -2], [8, 12], [24, -12], [-2, -18]].forEach(([x, y]) => {
+      const dot = new THREE.Mesh(new THREE.CircleGeometry(1.25, 8), basicMaterial(terrain.edge, 0.34));
+      dot.position.set(x, y, 0.2);
+      group.add(dot);
+    });
+  }
+
+  return group;
+}
+
+function createDepositMesh(placement: DepositPlacement, key: string): THREE.Mesh {
+  const deposit = DEPOSITS[placement.depositId];
+  const texture = getDepositTexture(deposit, placement.richness);
+  const mesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(68, 62),
+    new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthTest: false, depthWrite: false }),
+  );
+  markInteractive(mesh, key);
   return mesh;
 }
 
-function createHexLine(radius: number, color: number, width: number): THREE.LineLoop {
-  const points: THREE.Vector3[] = [];
-  for (let i = 0; i < 6; i += 1) {
-    const angle = (Math.PI / 180) * 60 * i;
-    points.push(new THREE.Vector3(Math.cos(angle) * radius, 0, Math.sin(angle) * radius));
+function createMachineGroup(machine: MachineDef, tier: number, slots: SlotGrid | undefined, selected: boolean, key: string): THREE.Group {
+  const group = new THREE.Group();
+  const texture = getMachineTexture(machine.id, machine.family, tier);
+  const sprite = new THREE.Mesh(
+    new THREE.PlaneGeometry(MACHINE_WIDTH, MACHINE_HEIGHT),
+    new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthTest: false, depthWrite: false }),
+  );
+  sprite.position.y = 2;
+  markInteractive(sprite, key);
+  group.add(sprite);
+
+  if (selected && slots) {
+    const hatchGroup = createHatchRing(slots);
+    hatchGroup.position.y = -18;
+    hatchGroup.position.z = 1;
+    group.add(hatchGroup);
   }
 
-  return new THREE.LineLoop(
-    new THREE.BufferGeometry().setFromPoints(points),
-    new THREE.LineBasicMaterial({ color, linewidth: width }),
+  markInteractive(group, key);
+  return group;
+}
+
+function createHatchRing(slots: SlotGrid): THREE.Group {
+  const group = new THREE.Group();
+  const ring = 51;
+
+  EDGES.forEach((edge) => {
+    [-1, 0, 1].forEach((offset, slotIndex) => {
+      const angle = (Math.PI / 180) * (edge.angle + offset * 18);
+      const typeId = slots[edge.id]?.[slotIndex] ?? 'empty';
+      const hatch = HATCH_TYPES[typeId];
+      const chip = roundedRectMesh(9, 9, 2, hatch.color, typeId === 'empty' ? 0.55 : 0.95);
+      chip.position.set(Math.sin(angle) * ring, Math.cos(angle) * ring * ISO_TILT, 0.4);
+      group.add(chip);
+    });
+  });
+
+  return group;
+}
+
+function getMachineTexture(machineId: MachineId, family: MachineFamily, tier: number): THREE.CanvasTexture {
+  const key = `${machineId}:${family}:${tier}`;
+  const cached = machineTextureCache.get(key);
+  if (cached) return cached;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = MACHINE_TEXTURE_WIDTH * 2;
+  canvas.height = MACHINE_TEXTURE_HEIGHT * 2;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Could not create machine texture context.');
+  ctx.scale(2, 2);
+  ctx.clearRect(0, 0, MACHINE_TEXTURE_WIDTH, MACHINE_TEXTURE_HEIGHT);
+  drawMachineBase(ctx, family, tier);
+  drawMachineRig(ctx, machineId);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.minFilter = THREE.LinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  machineTextureCache.set(key, texture);
+  return texture;
+}
+
+function getDepositTexture(deposit: DepositDef, richness: number): THREE.CanvasTexture {
+  const key = `${deposit.id}:${richness}`;
+  const cached = depositTextureCache.get(key);
+  if (cached) return cached;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = 140;
+  canvas.height = 130;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Could not create deposit texture context.');
+  ctx.scale(2, 2);
+  ctx.clearRect(0, 0, 70, 65);
+  ctx.fillStyle = 'rgba(45,32,22,.24)';
+  ctx.beginPath();
+  ctx.ellipse(35, 56, 23, 6, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  if (deposit.kind === 'crystal') {
+    for (let i = 0; i < richness + 1; i += 1) {
+      const angle = (Math.PI * 2 * i) / (richness + 1) + 0.2;
+      const x = 35 + Math.cos(angle) * 10;
+      const y = 46 + Math.sin(angle) * 4;
+      const h = 28 + i * 2;
+      const w = 6 + i;
+      polygon(ctx, [[x, y - h], [x + w, y], [x, y + 4], [x - w, y]], color(deposit.color), color(deposit.vein), 1);
+      polygon(ctx, [[x, y - h], [x + w, y], [x, y + 4]], color(deposit.spec, 0.5));
+    }
+  } else {
+    for (let i = 0; i < richness + 1; i += 1) {
+      const x = 35 + (i - richness / 2) * 11;
+      const y = 46 + (i % 2 ? -3 : 2);
+      ellipse(ctx, x, y, 10 - i * 0.3, 7, color(deposit.color), color(deposit.vein), 1);
+      ellipse(ctx, x - 3, y - 3, 4, 1.6, color(deposit.spec, 0.72));
+    }
+  }
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.minFilter = THREE.LinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  depositTextureCache.set(key, texture);
+  return texture;
+}
+
+function drawMachineBase(ctx: CanvasRenderingContext2D, family: MachineFamily, tier: number): void {
+  const led = TIER_LEDS[tier] ?? TIER_LEDS[0];
+  const trim = trimColorFor(family);
+  const top = [[103, 57], [84, 43], [46, 43], [27, 57], [46, 71], [84, 71]];
+  const depth = 18;
+
+  ctx.fillStyle = 'rgba(45,32,22,.26)';
+  ctx.beginPath();
+  ctx.ellipse(65, 88, 43, 8, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  polygon(ctx, [[27, 57], [46, 71], [46, 89], [27, 75]], color(COLORS.plinth2));
+  polygon(ctx, [[46, 71], [84, 71], [84, 89], [46, 89]], color(COLORS.plinth1));
+  polygon(ctx, [[84, 71], [103, 57], [103, 75], [84, 89]], color(COLORS.plinth3));
+
+  ctx.strokeStyle = color(trim);
+  ctx.lineWidth = 1.2 + Math.min(2, tier * 0.35);
+  ctx.beginPath();
+  ctx.moveTo(27, 57 + depth * 0.35);
+  ctx.lineTo(46, 71 + depth * 0.35);
+  ctx.lineTo(84, 71 + depth * 0.35);
+  ctx.lineTo(103, 57 + depth * 0.35);
+  ctx.stroke();
+
+  polygon(ctx, top, color(COLORS.plinthTop), color(0x6d4d38), 1);
+
+  ctx.fillStyle = color(COLORS.panel);
+  roundedRect(ctx, 59, 79, 12, 8, 2);
+  ctx.fill();
+  ctx.fillStyle = color(led);
+  ctx.beginPath();
+  ctx.arc(63, 83, 1.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  const notchCount = Math.min(5, tier);
+  for (let i = 0; i < notchCount; i += 1) {
+    const x = 65 - (notchCount - 1) * 3 + i * 6;
+    ctx.fillStyle = color(led);
+    roundedRect(ctx, x - 2, 73, 4, 5, 1);
+    ctx.fill();
+  }
+}
+
+function drawMachineRig(ctx: CanvasRenderingContext2D, id: MachineId): void {
+  ctx.save();
+  ctx.translate(65, 36);
+
+  switch (id) {
+    case 'smelter':
+      rect(ctx, -25, -17, 5, 33, color(COLORS.slate2));
+      rect(ctx, 20, -17, 5, 33, color(COLORS.slate3));
+      ellipse(ctx, 0, 17, 23, 8, color(COLORS.slate3));
+      ellipse(ctx, 0, 16, 18, 5, color(COLORS.heat));
+      ellipse(ctx, 0, 15, 12, 3, color(COLORS.heatLight, 0.85));
+      ellipse(ctx, 0, 17, 23, 8, 'transparent', color(COLORS.slate1), 2);
+      break;
+    case 'macerator':
+      gear(ctx, 0, 13, 18, color(COLORS.slate1), color(COLORS.cyan));
+      polygon(ctx, [[-31, -11], [-14, -11], [-9, 1], [-31, 1]], color(COLORS.slate2), color(COLORS.slateEdge), 1);
+      break;
+    case 'assembler':
+      line2d(ctx, 0, -9, -27, 5, color(COLORS.slate3), 4);
+      line2d(ctx, 0, -9, 27, 5, color(COLORS.slate3), 4);
+      ellipse(ctx, 0, -12, 7, 7, color(COLORS.slate1), color(COLORS.slateEdge), 1);
+      ellipse(ctx, 0, -12, 3, 3, color(COLORS.cyan));
+      ellipse(ctx, -28, 6, 4, 4, color(COLORS.slate2), color(COLORS.slateEdge), 1);
+      ellipse(ctx, 28, 6, 4, 4, color(COLORS.slate2), color(COLORS.slateEdge), 1);
+      break;
+    case 'centrifuge':
+      for (let i = 0; i < 5; i += 1) ellipse(ctx, 0, 18 - i * 6, 12 - i * 0.7, 3, color(i % 2 ? COLORS.slate2 : COLORS.slate1), color(COLORS.slateEdge), 0.8);
+      ellipse(ctx, 0, -14, 5, 5, color(0xf4e5b8));
+      break;
+    case 'reactor':
+      rect(ctx, -20, -8, 24, 30, color(COLORS.slate1), color(COLORS.slateEdge));
+      rect(ctx, -16, 0, 16, 15, color(COLORS.water, 0.8));
+      rect(ctx, 4, 2, 23, 5, color(COLORS.slate2));
+      ellipse(ctx, 30, 4, 6, 6, color(COLORS.heatDeep));
+      break;
+    case 'bender':
+      rect(ctx, -4, -14, 8, 30, color(COLORS.slate3));
+      rect(ctx, -16, 14, 32, 7, color(COLORS.slate1), color(COLORS.slateEdge));
+      polygon(ctx, [[-24, 22], [0, 22], [8, 14], [26, 14], [26, 17], [10, 17], [2, 25], [-24, 25]], color(COLORS.plate), color(0x8f7752), 1);
+      break;
+    case 'rolling':
+      rect(ctx, -27, 2, 54, 8, color(COLORS.slate1), color(COLORS.slateEdge));
+      rect(ctx, -27, 16, 54, 8, color(COLORS.slate1), color(COLORS.slateEdge));
+      rect(ctx, -34, 12, 68, 4, color(COLORS.plate));
+      ellipse(ctx, -23, 6, 2, 2, color(COLORS.cyan));
+      break;
+    case 'orewasher':
+      polygon(ctx, [[-29, -5], [29, -5], [23, 20], [-23, 20]], color(COLORS.slate2), color(COLORS.slateEdge), 1);
+      polygon(ctx, [[-24, -1], [24, -1], [20, 14], [-20, 14]], color(COLORS.water, 0.84));
+      gear(ctx, -13, -4, 5, color(0xb29972), color(COLORS.cyan));
+      gear(ctx, 13, -4, 5, color(0xb29972), color(COLORS.cyan));
+      break;
+    case 'drill':
+      rect(ctx, -15, -10, 30, 24, color(COLORS.slate2), color(COLORS.slateEdge));
+      rect(ctx, -15, -10, 30, 6, color(COLORS.slate1));
+      rect(ctx, -4, 14, 8, 9, color(COLORS.slate3));
+      polygon(ctx, [[-6, 23], [6, 23], [0, 43]], color(COLORS.slate1), color(COLORS.slateEdge), 1);
+      break;
+    case 'excavator':
+      rect(ctx, -12, 10, 24, 16, color(COLORS.slate2), color(COLORS.slateEdge));
+      line2d(ctx, -3, 10, -19, -13, color(COLORS.slate1), 6);
+      line2d(ctx, -19, -13, 12, -6, color(COLORS.slate2), 6);
+      polygon(ctx, [[12, -6], [28, 5], [18, 12]], color(COLORS.slate1), color(COLORS.slateEdge), 1);
+      ellipse(ctx, -19, -13, 3, 3, color(COLORS.cyan));
+      break;
+    case 'pump':
+      ellipse(ctx, 0, 8, 18, 17, color(COLORS.slate1), color(COLORS.slateEdge), 1);
+      line2d(ctx, -16, 8, 16, 8, color(COLORS.cyan), 2);
+      rect(ctx, 15, 14, 27, 6, color(COLORS.slate2), color(COLORS.slateEdge));
+      ellipse(ctx, 42, 22, 3, 5, color(COLORS.water));
+      break;
+    case 'controller':
+      ellipse(ctx, 0, 25, 13, 4, color(COLORS.slate3));
+      ellipse(ctx, 0, 9, 12, 12, color(COLORS.violet), color(0x5b2d82), 1);
+      ellipse(ctx, -4, 5, 4, 4, color(COLORS.violetGlow, 0.62));
+      break;
+    case 'netctrl':
+    case 'netcap':
+      rect(ctx, -15, -12, 30, 37, color(COLORS.slate3), color(COLORS.slateEdge));
+      for (let i = 0; i < 5; i += 1) {
+        rect(ctx, -11, -6 + i * 6, 22, 4, color(COLORS.slate1));
+        ellipse(ctx, -8, -4 + i * 6, 1.2, 1.2, color(i < 3 ? COLORS.violetGlow : 0x695278));
+      }
+      break;
+    case 'storage':
+      rect(ctx, -21, -4, 42, 29, color(0xd9d0b5), color(0x8f7752));
+      rect(ctx, -21, 9, 42, 4, color(COLORS.cyan));
+      polygon(ctx, [[-10, -11], [0, -20], [10, -11], [0, -3]], color(COLORS.slate1));
+      break;
+    case 'turbine':
+      rect(ctx, -28, 6, 56, 18, color(COLORS.slate2));
+      ellipse(ctx, -14, 5, 9, 9, color(COLORS.slate1), color(COLORS.slateEdge), 1);
+      ellipse(ctx, 12, 5, 9, 9, color(COLORS.slate1), color(COLORS.slateEdge), 1);
+      ellipse(ctx, -14, 5, 4, 4, color(COLORS.cyan));
+      ellipse(ctx, 12, 5, 4, 4, color(COLORS.power));
+      break;
+  }
+
+  ctx.restore();
+}
+
+function flatHexPoints(size: number, tilt: number): { x: number; y: number }[] {
+  const points: { x: number; y: number }[] = [];
+  for (let i = 0; i < 6; i += 1) {
+    const angle = (Math.PI / 180) * 60 * i;
+    points.push({ x: Math.cos(angle) * size, y: -Math.sin(angle) * size * tilt });
+  }
+  return points;
+}
+
+function shapeGeometry(shape: THREE.Shape): THREE.ShapeGeometry {
+  const geometry = new THREE.ShapeGeometry(shape);
+  geometry.computeBoundingSphere();
+  return geometry;
+}
+
+function basicMaterial(colorValue: number, opacity = 1): THREE.MeshBasicMaterial {
+  return new THREE.MeshBasicMaterial({
+    color: colorValue,
+    transparent: opacity < 1,
+    opacity,
+    depthTest: false,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+}
+
+function createLine(points: { x: number; y: number }[], colorValue: number, opacity = 1): THREE.Line {
+  return new THREE.Line(
+    new THREE.BufferGeometry().setFromPoints(points.map((point) => new THREE.Vector3(point.x, point.y, 0))),
+    new THREE.LineBasicMaterial({ color: colorValue, transparent: opacity < 1, opacity, depthTest: false, depthWrite: false }),
   );
+}
+
+function createLineLoop(points: { x: number; y: number }[], colorValue: number, opacity = 1): THREE.LineLoop {
+  return new THREE.LineLoop(
+    new THREE.BufferGeometry().setFromPoints(points.map((point) => new THREE.Vector3(point.x, point.y, 0))),
+    new THREE.LineBasicMaterial({ color: colorValue, transparent: opacity < 1, opacity, depthTest: false, depthWrite: false }),
+  );
+}
+
+function createHexLine(radius: number, colorValue: number, opacity = 1, _width = 1): THREE.LineLoop {
+  return createLineLoop(flatHexPoints(radius, ISO_TILT), colorValue, opacity);
+}
+
+function roundedRectMesh(width: number, height: number, radius: number, fill: number, opacity = 1): THREE.Mesh {
+  const x = -width / 2;
+  const y = -height / 2;
+  const shape = new THREE.Shape();
+  shape.moveTo(x + radius, y);
+  shape.lineTo(x + width - radius, y);
+  shape.quadraticCurveTo(x + width, y, x + width, y + radius);
+  shape.lineTo(x + width, y + height - radius);
+  shape.quadraticCurveTo(x + width, y + height, x + width - radius, y + height);
+  shape.lineTo(x + radius, y + height);
+  shape.quadraticCurveTo(x, y + height, x, y + height - radius);
+  shape.lineTo(x, y + radius);
+  shape.quadraticCurveTo(x, y, x + radius, y);
+  return new THREE.Mesh(shapeGeometry(shape), basicMaterial(fill, opacity));
 }
 
 function markInteractive(object: THREE.Object3D, key: string): void {
@@ -752,37 +794,6 @@ function findKey(object: THREE.Object3D | null): string | null {
   return null;
 }
 
-function material(color: number, roughness = 0.82): THREE.MeshStandardMaterial {
-  return new THREE.MeshStandardMaterial({ color, roughness, metalness: 0.08, flatShading: true });
-}
-
-function box(width: number, height: number, depth: number, color: number): THREE.Mesh {
-  const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), material(color));
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  return mesh;
-}
-
-function sphere(radius: number, color: number): THREE.Mesh {
-  const mesh = new THREE.Mesh(new THREE.SphereGeometry(radius, 16, 12), material(color, 0.45));
-  mesh.castShadow = true;
-  return mesh;
-}
-
-function cylinder(top: number, bottom: number, height: number, segments: number, color: number): THREE.Mesh {
-  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(top, bottom, height, segments), material(color));
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  return mesh;
-}
-
-function line(points: [number, number, number][], color: number): THREE.Line {
-  return new THREE.Line(
-    new THREE.BufferGeometry().setFromPoints(points.map(([x, y, z]) => new THREE.Vector3(x, y, z))),
-    new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.72 }),
-  );
-}
-
 function trimColorFor(family: MachineFamily): number {
   if (family === 'network') return COLORS.violet;
   if (family === 'power') return COLORS.power;
@@ -790,98 +801,92 @@ function trimColorFor(family: MachineFamily): number {
   return COLORS.cyan;
 }
 
-function addPosts(group: THREE.Group, height: number): void {
-  [-25, 25].forEach((x) => {
-    const post = box(5, height, 5, COLORS.slate2);
-    post.position.set(x, 34, -12);
-    group.add(post);
-  });
+function color(value: number, alpha?: number): string {
+  const hex = `#${value.toString(16).padStart(6, '0')}`;
+  if (alpha === undefined) return hex;
+  const r = (value >> 16) & 255;
+  const g = (value >> 8) & 255;
+  const b = value & 255;
+  return `rgba(${r},${g},${b},${alpha})`;
 }
 
-function addGear(group: THREE.Group, x: number, y: number, z: number, radius: number, color: number, hubColor: number): void {
+function polygon(ctx: CanvasRenderingContext2D, points: number[][], fill: string, stroke?: string, width = 1): void {
+  ctx.beginPath();
+  ctx.moveTo(points[0][0], points[0][1]);
+  points.slice(1).forEach(([x, y]) => ctx.lineTo(x, y));
+  ctx.closePath();
+  if (fill !== 'transparent') {
+    ctx.fillStyle = fill;
+    ctx.fill();
+  }
+  if (stroke) {
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = width;
+    ctx.stroke();
+  }
+}
+
+function rect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, fill: string, stroke?: string): void {
+  ctx.fillStyle = fill;
+  ctx.fillRect(x, y, w, h);
+  if (stroke) {
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x, y, w, h);
+  }
+}
+
+function roundedRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+}
+
+function ellipse(ctx: CanvasRenderingContext2D, x: number, y: number, rx: number, ry: number, fill: string, stroke?: string, width = 1): void {
+  ctx.beginPath();
+  ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+  if (fill !== 'transparent') {
+    ctx.fillStyle = fill;
+    ctx.fill();
+  }
+  if (stroke) {
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = width;
+    ctx.stroke();
+  }
+}
+
+function line2d(ctx: CanvasRenderingContext2D, x1: number, y1: number, x2: number, y2: number, stroke: string, width: number): void {
+  ctx.strokeStyle = stroke;
+  ctx.lineWidth = width;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  ctx.lineTo(x2, y2);
+  ctx.stroke();
+}
+
+function gear(ctx: CanvasRenderingContext2D, x: number, y: number, radius: number, fill: string, hub: string): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.fillStyle = color(COLORS.slate3);
   for (let i = 0; i < 10; i += 1) {
     const angle = (Math.PI * 2 * i) / 10;
-    const tooth = box(5, 5, 5, COLORS.slate3);
-    tooth.position.set(x + Math.cos(angle) * (radius + 5), y, z + Math.sin(angle) * (radius + 5) * 0.7);
-    tooth.rotation.y = angle;
-    group.add(tooth);
+    ctx.save();
+    ctx.translate(Math.cos(angle) * (radius + 3), Math.sin(angle) * (radius * 0.58 + 3));
+    ctx.rotate(angle);
+    roundedRect(ctx, -2, -2, 4, 4, 1);
+    ctx.fill();
+    ctx.restore();
   }
-
-  const wheel = cylinder(radius, radius, 8, 24, color);
-  wheel.rotation.x = Math.PI / 2;
-  wheel.position.set(x, y, z);
-  group.add(wheel);
-
-  const hub = sphere(Math.max(2, radius * 0.22), hubColor);
-  hub.position.set(x, y, z + 5);
-  group.add(hub);
-}
-
-function addArm(group: THREE.Group, x: number, y: number, z: number, rotation: number): void {
-  const arm = box(34, 4, 5, COLORS.slate3);
-  arm.position.set(x / 2, y, z);
-  arm.rotation.z = rotation;
-  group.add(arm);
-
-  const end = sphere(4, COLORS.slate2);
-  end.position.set(x, y - 6, z);
-  group.add(end);
-}
-
-function addTank(group: THREE.Group, x: number, y: number, z: number, fluidColor: number): void {
-  const tank = box(24, 34, 24, COLORS.slate1);
-  tank.position.set(x, y, z);
-  group.add(tank);
-
-  const fluid = box(17, 18, 26, fluidColor);
-  fluid.position.set(x, y - 2, z + 1);
-  group.add(fluid);
-}
-
-function addRoller(group: THREE.Group, y: number): void {
-  const roller = cylinder(5, 5, 52, 24, COLORS.slate1);
-  roller.rotation.z = Math.PI / 2;
-  roller.position.y = y;
-  group.add(roller);
-}
-
-function addBoom(group: THREE.Group): void {
-  const boomA = box(7, 42, 6, COLORS.slate1);
-  boomA.position.set(-12, 52, 0);
-  boomA.rotation.z = -0.58;
-  group.add(boomA);
-
-  const boomB = box(36, 6, 6, COLORS.slate2);
-  boomB.position.set(8, 68, 0);
-  boomB.rotation.z = 0.22;
-  group.add(boomB);
-
-  const bucket = box(18, 12, 18, COLORS.slate1);
-  bucket.position.set(30, 62, 0);
-  bucket.rotation.z = -0.3;
-  group.add(bucket);
-
-  const joint = sphere(3.5, COLORS.cyan);
-  joint.position.set(-22, 67, 0);
-  group.add(joint);
-}
-
-function addHorizontalCylinder(
-  group: THREE.Group,
-  x: number,
-  y: number,
-  z: number,
-  radius: number,
-  length: number,
-  color: number,
-  hub: number,
-): void {
-  const body = cylinder(radius, radius, length, 24, color);
-  body.rotation.z = Math.PI / 2;
-  body.position.set(x, y, z);
-  group.add(body);
-
-  const cap = sphere(radius * 0.42, hub);
-  cap.position.set(x + length * 0.5, y, z);
-  group.add(cap);
+  ellipse(ctx, 0, 0, radius, radius * 0.58, fill, color(COLORS.slateEdge), 1);
+  ellipse(ctx, 0, 0, Math.max(2, radius * 0.22), Math.max(2, radius * 0.22), hub);
+  ctx.restore();
 }
