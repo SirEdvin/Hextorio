@@ -118,13 +118,14 @@ The active engine direction is Phaser 3. The game is fundamentally 2D/isometric 
 - The player drags stored buildings from the build rail and drops them on empty hexes.
 - Deposits are selected first, then manually mined from the inspector.
 - The simulation ticks every second in the current prototype.
-- The current test scope starts with a manual generator, rotary drill/basic miner, one bronze item output hatch, one LV energy output hatch, one LV energy input hatch, and one LV energy cable so generator-to-drill power and mined output can be tested quickly.
+- The current test scope starts with a manual generator, rotary drill/basic miner, pump, steam turbine, smelter, bending machine, starter hatches, 64 LV energy cables, 64 tin item pipes, and 64 copper fluid pipes so power/logistics overlays can be tested quickly.
 - Power is stored in installed energy hatches, not in the air or in machine bodies; there is no global electricity buffer.
 - LV energy input/output hatches store 38400 EU and move 32 EU/t.
 - LV energy cables connect adjacent machines edge-to-edge when the source has an energy output hatch and the target has an energy input hatch on the opposing side.
 - Energy and logistics connections are created through world overlay modes rather than inspector install buttons.
 - In an overlay mode, the player selects a cable or pipe from the left panel, then drags from one visible hatch endpoint to an adjacent opposing compatible hatch endpoint.
 - Energy overlays show energy hatches; logistics overlays show item/fluid hatches filtered by the selected pipe medium when a pipe is selected.
+- Overlay hatch endpoints are drawn closer to their owning machine than the normal hatch wheel so opposing hatches on neighboring machines do not overlap during selection.
 - Clicking a non-machine tile in an overlay mode clears the right-side inspector selection rather than inspecting that tile.
 - Logistics overlay currently records and draws item/fluid pipe links; actual item/fluid transfer through those links is future work.
 - Machine outputs stay inside installed output hatches unless a logistics route or manual collection moves them.

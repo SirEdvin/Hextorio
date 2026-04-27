@@ -467,6 +467,10 @@ export const INITIAL_PLACEMENTS: MachinePlacement[] = [];
 export const BUILDABLE_MACHINE_IDS: MachineId[] = [
   'manual_generator',
   'drill',
+  'pump',
+  'turbine',
+  'smelter',
+  'bender',
 ];
 
 export const BUILD_ITEM_BY_MACHINE_ID: Partial<Record<MachineId, string>> = {

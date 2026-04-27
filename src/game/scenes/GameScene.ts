@@ -315,10 +315,13 @@ export class GameScene extends Phaser.Scene {
     const color = this.connectionMode === 'energy' ? 0xf0a147 : 0x72c97a;
     const endpoints = this.getConnectionEndpoints(sortedTiles, placementByKey);
 
-    endpoints.forEach((endpoint) => {
-      const isSource = endpoint.key === this.connectionSourceKey
-        || (this.connectionDragSource?.key === endpoint.key && this.connectionDragSource.edgeId === endpoint.edgeId && this.connectionDragSource.slotIndex === endpoint.slotIndex);
-      this.drawOverlayHatchEndpoint(graphics, endpoint, isSource);
+    sortedTiles.forEach((tile) => {
+      const key = hexKey(tile);
+      if (!placementByKey.has(key)) return;
+      if (!this.machineSupportsCurrentConnector(key)) return;
+
+      const isSource = key === this.connectionSourceKey;
+      this.strokeOverlayHex(graphics, tile.x, tile.y, color, isSource ? 0.48 : 0.18, isSource ? 3 : 1.4);
     });
 
     if (this.connectionDragSource && this.connectionDragPoint) {
@@ -328,13 +331,10 @@ export class GameScene extends Phaser.Scene {
       graphics.lineBetween(this.connectionDragSource.x, this.connectionDragSource.y, this.connectionDragPoint.x, this.connectionDragPoint.y);
     }
 
-    sortedTiles.forEach((tile) => {
-      const key = hexKey(tile);
-      if (!placementByKey.has(key)) return;
-      if (!this.machineSupportsCurrentConnector(key)) return;
-
-      const isSource = key === this.connectionSourceKey;
-      this.strokeOverlayHex(graphics, tile.x, tile.y, color, isSource ? 0.48 : 0.18, isSource ? 3 : 1.4);
+    endpoints.forEach((endpoint) => {
+      const isSource = endpoint.key === this.connectionSourceKey
+        || (this.connectionDragSource?.key === endpoint.key && this.connectionDragSource.edgeId === endpoint.edgeId && this.connectionDragSource.slotIndex === endpoint.slotIndex);
+      this.drawOverlayHatchEndpoint(graphics, endpoint, isSource);
     });
   }
 
@@ -362,7 +362,7 @@ export class GameScene extends Phaser.Scene {
   private hatchEndpointPosition(tile: PositionedTile, edgeId: EdgeId, slotIndex: number): { x: number; y: number } {
     const edge = EDGES.find((candidate) => candidate.id === edgeId) ?? EDGES[0];
     const offset = [-1, 0, 1][slotIndex] ?? 0;
-    const ring = 51;
+    const ring = 24;
     const angle = (Math.PI / 180) * (edge.angle + offset * 18);
     const centerY = tile.y - 32;
     return {

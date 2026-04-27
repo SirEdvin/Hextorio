@@ -111,10 +111,19 @@ export class FactorySimulation {
     'Mesh Controller': 1,
     'Manual Generator': 1,
     'Basic Miner': 1,
-    'Bronze Item Output Hatch': 1,
-    'LV Energy Output Hatch': 1,
-    'LV Energy Input Hatch': 1,
-    'LV Energy Cable': 1,
+    'Basic Pump': 1,
+    'Steam Turbine': 1,
+    'Basic Smelter': 1,
+    'Bending Machine': 1,
+    'Bronze Item Input Hatch': 8,
+    'Bronze Item Output Hatch': 8,
+    'Bronze Fluid Input Hatch': 8,
+    'Bronze Fluid Output Hatch': 8,
+    'LV Energy Output Hatch': 8,
+    'LV Energy Input Hatch': 8,
+    'LV Energy Cable': 64,
+    'Tin Item Pipe': 64,
+    'Copper Fluid Pipe': 64,
   };
 
   step(placements: MachinePlacement[], slotsByKey: Map<string, SlotGrid>, cablesByKey: Map<string, CableGrid>): FactoryStepResult {
