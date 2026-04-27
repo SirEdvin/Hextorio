@@ -93,16 +93,17 @@ The active engine direction is Phaser 3. The game is fundamentally 2D/isometric 
 - Some special buildings have predefined built-in hatches that cannot be changed by the player.
 - Built-in hatches are part of the building definition, not inventory items, and are not refunded separately when the building is returned.
 - The first and easiest hatch tier is bronze.
-- Machines generally do not own item, fluid, or EU storage directly; installed or built-in hatches own local machine buffers.
+- Machines generally do not own item, fluid, or EU storage directly; installed hatches own local machine buffers.
 - Bronze item hatches buffer 100 items, and all buffered items must be a single item type.
 - Bronze fluid hatches buffer 8000 mB, and all buffered fluid must be a single fluid type.
 - LV energy input/output hatches buffer 38400 EU and transfer 32 EU/t.
 - Item and fluid hatches can be filtered by the player. Output insertion only succeeds when the output matches the hatch filter, or when the hatch has no filter.
 - Machines fill matching hatches in deterministic edge order: N, NE, SE, S, SW, NW, then by slot index on that edge.
 - Hatch types include item input, item output, fluid input, fluid output, mesh link, mesh pattern, energy input, energy output, parallel, and upgrade.
-- Storage Containers have fixed item input and item output hatches on every edge, route input buffers into output buffers, and accept at most five distinct stored item types.
-- Storage Tanks have fixed fluid input and fluid output hatches on every edge, route input buffers into output buffers, and accept at most five distinct stored fluid types.
-- Battery Buffers have fixed energy input and energy output hatches on every edge and route input EU into output EU buffers using LV hatch transfer limits.
+- Storage Containers have fixed item input and item output hatches on every edge, store items internally, and accept at most five distinct stored item types.
+- Storage Tanks have fixed fluid input and fluid output hatches on every edge, store fluids internally, and accept at most five distinct stored fluid types.
+- Battery Buffers have fixed energy input and energy output hatches on every edge and store EU internally.
+- Fixed hatches on Storage Containers, Storage Tanks, and Battery Buffers are connection ports, not buffer storage; their internal machine buffer is the source of truth.
 - Machine definitions should not expose MK-style tier labels; recipe access, power limits, and throughput should come from machine behavior and installed hatch/tooling constraints.
 
 ## Machine Families
@@ -123,16 +124,16 @@ The active engine direction is Phaser 3. The game is fundamentally 2D/isometric 
 - The current test scope starts with two manual generators, rotary drill/basic miner, pump, steam turbine, storage container, storage tank, battery buffer, smelter, bending machine, starter hatches, 64 LV energy cables, 64 tin item pipes, and 64 copper fluid pipes so power/logistics overlays can be tested quickly.
 - Power is stored in installed energy hatches, not in the air or in machine bodies; there is no global electricity buffer.
 - LV energy input/output hatches store 38400 EU and move 32 EU/t.
-- LV energy cables create networks across machine and empty connector tiles; energy moves between installed energy output/input hatches connected to the same cable network.
+- LV energy cables create direct virtual links between energy hatches; energy grids are built from linked hatches and battery buffers, not from occupied world tiles.
 - Energy, item logistics, and fluid logistics connections are created through separate world overlay modes rather than inspector install buttons.
-- In an overlay mode, the player selects a cable or matching pipe from the left panel, then drags from one visible hatch endpoint to a compatible hatch endpoint or clicks world tiles to run connector paths.
-- Repeating an already-covered connector path in the matching overlay removes those cable or pipe segments and returns the items to workshop storage.
+- In an overlay mode, the player selects a cable or matching pipe from the left panel, then drags from one visible hatch endpoint to a compatible hatch endpoint.
+- Repeating an already-covered direct hatch link in the matching overlay removes that cable or pipe link and returns the item to workshop storage.
 - Overlay hotkeys are 1 for Build, 2 for Energy, 3 for Item Logistics, and 4 for Fluid Logistics.
 - Energy overlays show energy hatches, item logistics overlays show item hatches, and fluid logistics overlays show fluid hatches.
-- The Logistics tab summarizes connector inventory, placed cable/pipe segments, empty connector tiles that block machine placement, and current network counts.
+- The Logistics tab summarizes connector inventory, direct cable/pipe links, linked machine counts, and current network counts.
 - Overlay hatch endpoints are drawn closer to their owning machine than the normal hatch wheel so opposing hatches on neighboring machines do not overlap during selection.
-- Empty connector tiles can host cables and multiple pipe networks but cannot later host a machine.
-- Logistics pipe networks move item/fluid hatch contents between matching output/input hatches using the selected pipe's medium and rate.
+- Connections are virtual and do not block world tiles from later machine placement.
+- Logistics pipe networks move item/fluid contents between directly linked matching output/input hatches using the selected pipe's medium and rate.
 - Pipe drawing includes moving item/fluid pulses only for actual transferred contents, moving from the output machine toward the input machine along that pipe network.
 - The power HUD treats disconnected cable groups and uncabled machine hatches as separate local power grids instead of merging all EU hatches into one global number.
 - Machine outputs stay inside installed output hatches unless a logistics route or manual collection moves them.
@@ -142,7 +143,7 @@ The active engine direction is Phaser 3. The game is fundamentally 2D/isometric 
 - Machines consume power and simple inventory inputs to produce outputs.
 - Parallel hatches increase cycles per tick in the current simplified model.
 - Storage Container, Storage Tank, and Battery Buffer are fixed-hatch routing machines for early item, fluid, and EU buffering.
-- Current prototype hatches are crafted/installed or built-in buffers with local storage behavior; connector paths can span empty logistics tiles.
+- Current prototype hatches are crafted/installed buffers or fixed connection ports; connector links are virtual and direct.
 - Materials are defined in JSON; standard material forms and material-part recipes are generated from material-set metadata.
 - Hand-authored recipe JSON should be reserved for special recipes such as alloys, rotors, buildings, logistics kits, objectives, and bespoke machine behavior.
 
@@ -186,8 +187,8 @@ These are initial working recipes for the first objective. They can be rebalance
 - Storage container: 4 iron plates, 2 tin item pipes, 2 bronze screws.
 - Storage tank: 4 iron plates, 2 copper fluid pipes, 2 bronze screws.
 - Battery buffer: 4 bronze plates, 4 copper wires, 1 polished quartz.
-- Item pipe kit: 2 tin plates, 1 tin rod. Adds starter item-pipe capacity to logistics tiles.
-- Fluid pipe kit: 2 copper plates, 1 copper pipe. Adds starter fluid-pipe capacity to logistics tiles.
+- Item pipe kit: 2 tin plates, 1 tin rod. Adds starter direct item-pipe link capacity.
+- Fluid pipe kit: 2 copper plates, 1 copper pipe. Adds starter direct fluid-pipe link capacity.
 - LV energy cable: 2 copper wires, 1 tin plate. Carries 32 EU/t in the starter prototype.
 - Bronze item hatches use bronze plates, bronze screws, and tin item pipes.
 - Bronze fluid hatches use bronze plates, bronze screws, and copper fluid pipes.
@@ -255,9 +256,8 @@ These are initial working recipes for the first objective. They can be rebalance
 ## Pipe And Hatch Logistics Direction
 
 - Pipes are configured through machine hatches.
-- There are no placeable pipe-tile buildings; empty world hexes become logistics tiles when connector paths run through them.
-- Logistics tiles can contain a nearly unlimited amount of item pipes, fluid pipes, network connections, and related logistics infrastructure.
-- Pipes create networks from input and output hatches through logistics tiles rather than acting as simple one-tile conveyors.
+- There are no placeable pipe-tile buildings; cables and pipes are virtual links between hatch endpoints.
+- Direct cable/pipe links create networks from input and output hatches rather than acting as simple one-tile conveyors.
 - Each item/fluid hatch can configure filters.
 - Each hatch can configure distribution behavior, such as round-robin, closest target, or other routing modes.
 - Each hatch can configure item or fluid range.

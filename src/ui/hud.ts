@@ -1,4 +1,4 @@
-import { BUILDABLE_MACHINE_IDS, BUILD_ITEM_BY_MACHINE_ID, compatibleHatchesForMachine, DEPOSITS, EDGES, ENERGY_TICKS_PER_SECOND, HATCH_TYPE_BY_ITEM, HATCH_TYPES, hasFixedHatches, LV_CABLE_ITEM, MACHINES, MATERIAL_BY_NAME, TERRAINS, type CableGrid, type DepositPlacement, type EdgeId, type HatchTypeId, type MachineDef, type MachineId, type MachinePlacement, type ManualRecipeDef, type MaterialDef, type MapTile, type SlotGrid } from '../game/data';
+import { BUILDABLE_MACHINE_IDS, BUILD_ITEM_BY_MACHINE_ID, compatibleHatchesForMachine, DEPOSITS, EDGES, ENERGY_TICKS_PER_SECOND, HATCH_TYPE_BY_ITEM, HATCH_TYPES, hasFixedHatches, LV_CABLE_ITEM, MACHINES, MATERIAL_BY_NAME, TERRAINS, type DepositPlacement, type EdgeId, type HatchTypeId, type MachineDef, type MachineId, type MachinePlacement, type ManualRecipeDef, type MaterialDef, type MapTile, type SlotGrid } from '../game/data';
 import type { MachineStateSnapshot, PowerGridSnapshot } from '../game/systems/factory';
 
 interface ManualCraftJobView {
@@ -45,7 +45,6 @@ export interface HudState {
   selectedMachine?: MachineDef;
   selectedDeposit?: DepositPlacement;
   slots?: SlotGrid;
-  cables?: CableGrid;
   selectedMachineState?: MachineStateSnapshot;
   connectionMode: ConnectionMode;
   selectedConnectorItem: string | null;
@@ -480,7 +479,7 @@ export class HudController {
     const inventory = new Map(state.inventory);
     const cableCount = inventory.get(LV_CABLE_ITEM) ?? 0;
     const pipeItems = state.inventory.filter(([item, amount]) => amount > 0 && MATERIAL_BY_NAME[item]?.pipe);
-    const source = state.connectionSourceKey ? `source ${state.connectionSourceKey}` : 'no source';
+    const source = state.connectionSourceKey ? `last target ${state.connectionSourceKey}` : 'direct links';
     const cableCard = `<button class="connector-card ${state.selectedConnectorItem === LV_CABLE_ITEM ? 'active' : ''}" data-select-connector="${escapeHtml(LV_CABLE_ITEM)}" data-connector-mode="energy" type="button" ${cableCount <= 0 ? 'disabled' : ''}><b>LV Cable</b><em>${cableCount} stored</em></button>`;
     const renderPipeCards = (medium: 'item' | 'fluid') => pipeItems.filter(([item]) => MATERIAL_BY_NAME[item]?.pipe?.medium === medium).map(([item, amount]) => {
       const pipe = MATERIAL_BY_NAME[item]?.pipe;
@@ -493,7 +492,7 @@ export class HudController {
     return `
       <div class="connection-tools">
         <div class="panel-title compact"><span>Connections</span><em>${escapeHtml(source)}</em></div>
-        <p class="connection-help">Pick a cable, item pipe, or fluid pipe. Item and fluid logistics use separate overlays and hatch targets.</p>
+        <p class="connection-help">Pick a cable, item pipe, or fluid pipe, then drag directly between compatible hatch endpoints.</p>
         <div class="connector-grid">${cableCard}${itemPipeCards || '<span class="connector-empty">Craft item pipes for item links.</span>'}${fluidPipeCards || '<span class="connector-empty">Craft fluid pipes for fluid links.</span>'}</div>
       </div>
     `;
@@ -545,7 +544,7 @@ export class HudController {
       return `
         <div class="network-row ${pipe.medium}">
           <b>${escapeHtml(pipe.item)}</b>
-          <span>${pipe.segments} segment${pipe.segments === 1 ? '' : 's'}</span>
+          <span>${pipe.segments} direct link${pipe.segments === 1 ? '' : 's'}</span>
           <em>${pipe.networks} network${pipe.networks === 1 ? '' : 's'} | ${pipe.rate} ${escapeHtml(pipe.unit)}</em>
         </div>
       `;
@@ -558,28 +557,28 @@ export class HudController {
         <div class="page-title">
           <div>
             <h2>Logistics</h2>
-            <p>Connector paths live on world hexes. Empty connector tiles can carry energy cables and many pipe networks, but they cannot host machines afterward. Selecting an already-covered path removes it.</p>
+            <p>Connections are virtual direct links between hatch endpoints. Cables and pipes define grid membership without occupying world tiles.</p>
           </div>
-          <span>${summary.connectorTiles} connector tiles</span>
+          <span>${summary.energySegments + summary.pipeSegments} direct links</span>
         </div>
         <section class="logistics-dashboard">
           <div class="logistics-stat-grid">
             <article class="logistics-stat-card energy"><span>Energy Cable</span><b>${summary.energySegments}</b><em>${summary.energyNetworks} network${summary.energyNetworks === 1 ? '' : 's'}</em></article>
             <article class="logistics-stat-card item"><span>Item Pipe</span><b>${summary.itemPipeSegments}</b><em>${summary.pipeNetworks.filter((pipe) => pipe.medium === 'item').length} item pipe type${summary.pipeNetworks.filter((pipe) => pipe.medium === 'item').length === 1 ? '' : 's'}</em></article>
             <article class="logistics-stat-card fluid"><span>Fluid Pipe</span><b>${summary.fluidPipeSegments}</b><em>${summary.pipeNetworks.filter((pipe) => pipe.medium === 'fluid').length} fluid pipe type${summary.pipeNetworks.filter((pipe) => pipe.medium === 'fluid').length === 1 ? '' : 's'}</em></article>
-            <article class="logistics-stat-card blocked"><span>Blocked Empty Tiles</span><b>${summary.connectorTiles}</b><em>${summary.machineConnectorTiles} machine edge tile${summary.machineConnectorTiles === 1 ? '' : 's'}</em></article>
+            <article class="logistics-stat-card blocked"><span>Linked Machines</span><b>${summary.machineConnectorTiles}</b><em>0 blocked world tiles</em></article>
           </div>
           <section class="logistics-section">
             <div class="panel-title"><span>Connector Inventory</span><em>select tools</em></div>
             ${this.renderConnectionTools(state)}
-            <p class="logistics-help">Select a connector here, switch to the World tab, then use the matching overlay to place or remove paths. Hotkeys: 1 Build, 2 Energy, 3 Items, 4 Fluids.</p>
+            <p class="logistics-help">Select a connector here, switch to the World tab, then drag directly between matching hatch endpoints. Drag the same pair again to remove that direct link. Hotkeys: 1 Build, 2 Energy, 3 Items, 4 Fluids.</p>
           </section>
           <section class="logistics-section network-list item">
-            <div class="panel-title"><span>Item Pipe Networks</span><em>${summary.itemPipeSegments} segments</em></div>
+            <div class="panel-title"><span>Item Pipe Networks</span><em>${summary.itemPipeSegments} links</em></div>
             ${itemPipeRows || '<p class="empty-note">No item pipe networks placed yet. Use the Items overlay to drag between item hatches.</p>'}
           </section>
           <section class="logistics-section network-list fluid">
-            <div class="panel-title"><span>Fluid Pipe Networks</span><em>${summary.fluidPipeSegments} segments</em></div>
+            <div class="panel-title"><span>Fluid Pipe Networks</span><em>${summary.fluidPipeSegments} links</em></div>
             ${fluidPipeRows || '<p class="empty-note">No fluid pipe networks placed yet. Use the Fluids overlay to drag between fluid hatches.</p>'}
           </section>
         </section>
@@ -630,7 +629,8 @@ export class HudController {
     const fixedHatches = hasFixedHatches(machine.id);
     const buildItem = BUILD_ITEM_BY_MACHINE_ID[machine.id];
     const workSeconds = machineState?.workSeconds ?? 0;
-    const hasCollectableOutput = machineState?.hatches.some((hatch) => hatch.typeId === 'item_out' && hatch.stored > 0) ?? false;
+    const hasCollectableOutput = (machineState?.hatches.some((hatch) => hatch.typeId === 'item_out' && hatch.stored > 0) ?? false)
+      || (machine.id === 'storage' && (machineState?.internalContents.some(([content, amount]) => content !== 'EU' && amount > 0) ?? false));
 
     return `
       <aside class="hud-panel inspector-panel">
@@ -656,6 +656,8 @@ export class HudController {
 
   private renderLocalMachineState(machineState: MachineStateSnapshot): string {
     const energyText = machineState.energyCapacity > 0 ? `${Math.round(machineState.energyStored)} / ${machineState.energyCapacity} EU` : 'No EU hatch buffer';
+    const internalText = machineState.internalCapacity > 0 ? `${Math.round(machineState.internalStored)} / ${machineState.internalCapacity}` : '';
+    const internalRows = machineState.internalContents.map(([content, amount]) => `<div class="hatch-buffer-row internal"><b>${escapeHtml(content)}</b><em>${Math.round(amount)}</em></div>`).join('');
     const hatchRows = machineState.hatches.map((hatch) => {
       const label = `${hatch.edgeId}${hatch.slotIndex + 1} ${HATCH_TYPES[hatch.typeId].short}`;
       const storedText = hatchStorageText(hatch);
@@ -667,6 +669,7 @@ export class HudController {
 
     return `
       <div class="metric-row"><span>Hatch EU</span><b>${escapeHtml(energyText)}</b></div>
+      ${machineState.internalCapacity > 0 ? `<div class="metric-row"><span>Internal Buffer</span><b>${escapeHtml(internalText)}</b></div>${internalRows ? `<div class="hatch-buffer-list">${internalRows}</div>` : ''}` : ''}
       ${hatchRows ? `<div class="hatch-buffer-list">${hatchRows}</div>` : '<p class="machine-status">No installed storage hatches.</p>'}
       <p class="machine-status ${machineState.active ? 'active' : ''}">${escapeHtml(machineState.status)}</p>
     `;
@@ -1055,11 +1058,23 @@ function materialColor(material: MaterialDef): string {
   };
 
   if (colors[base]) return colors[base];
-  if (material.type === 'building') return '#9d63d9';
+  if (material.type === 'building') return buildingColor(material.name);
   if (material.type === 'fluid') return '#4a9bc2';
   if (material.type === 'cable') return '#d7893b';
   if (material.type === 'hatch') return '#e2c052';
   return '#d9a85f';
+}
+
+function buildingColor(itemName: string): string {
+  const entry = Object.entries(BUILD_ITEM_BY_MACHINE_ID).find(([, item]) => item === itemName);
+  const machineId = entry?.[0] as MachineId | undefined;
+  const family = machineId ? MACHINES[machineId]?.family : undefined;
+  if (family === 'extraction') return '#72c97a';
+  if (family === 'fluid') return '#4a9bc2';
+  if (family === 'network') return '#9d63d9';
+  if (family === 'logistics') return '#d9a85f';
+  if (family === 'power') return '#f28c45';
+  return '#75d8ea';
 }
 
 function shadeColor(hex: string, amount: number): string {

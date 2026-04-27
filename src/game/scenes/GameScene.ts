@@ -2,11 +2,8 @@ import Phaser from 'phaser';
 import {
   BUILD_ITEM_BY_MACHINE_ID,
   compatibleHatchesForMachine,
-  createEmptyCables,
-  createEmptyPipes,
   DEPOSIT_BY_KEY,
   DEPOSITS,
-  EDGE_DIRECTIONS,
   EDGES,
   INITIAL_PLACEMENTS,
   HATCH_ITEM_BY_TYPE,
@@ -17,19 +14,18 @@ import {
   MACHINES,
   MATERIAL_BY_NAME,
   MAP_TILE_BY_KEY,
-  OPPOSITE_EDGE,
   cloneSlots,
   resolveTier,
   slotsForMachine,
   TERRAINS,
   WORLD,
-  type CableGrid,
   type EdgeId,
+  type EnergyLink,
   type HatchTypeId,
   type MachineId,
   type MachinePlacement,
   type MapTile,
-  type PipeGrid,
+  type PipeLink,
   type SlotGrid,
 } from '../data';
 import { FactorySimulation, type PipeFlowSnapshot } from '../systems/factory';
@@ -84,7 +80,6 @@ interface HatchEndpoint {
 
 interface RecentPipeFlow extends PipeFlowSnapshot {
   id: number;
-  path: string[];
   startedAt: number;
   expiresAt: number;
 }
@@ -98,8 +93,8 @@ export class GameScene extends Phaser.Scene {
   private simulation = new FactorySimulation();
   private placements: MachinePlacement[] = [];
   private slotsByKey = new Map<string, SlotGrid>();
-  private cablesByKey = new Map<string, CableGrid>();
-  private pipesByKey = new Map<string, PipeGrid>();
+  private energyLinks: EnergyLink[] = [];
+  private pipeLinks: PipeLink[] = [];
   private selectedKey: string | null = '0,0';
   private buildMachineId: MachineId | null = null;
   private buildPreviewKey: string | null = null;
@@ -130,11 +125,9 @@ export class GameScene extends Phaser.Scene {
   create(): void {
     this.placements = INITIAL_PLACEMENTS.map((placement) => ({ ...placement }));
     this.slotsByKey.clear();
-    this.cablesByKey.clear();
-    this.pipesByKey.clear();
+    this.energyLinks = [];
+    this.pipeLinks = [];
     this.placements.forEach((placement) => this.slotsByKey.set(hexKey(placement), slotsForMachine(placement.machineId)));
-    this.placements.forEach((placement) => this.cablesByKey.set(hexKey(placement), createEmptyCables()));
-    this.placements.forEach((placement) => this.pipesByKey.set(hexKey(placement), createEmptyPipes()));
 
     const hudRoot = document.getElementById('hud');
     if (!hudRoot) throw new Error('Missing #hud element.');
@@ -173,7 +166,7 @@ export class GameScene extends Phaser.Scene {
       delay: 1000,
       loop: true,
       callback: () => {
-        const result = this.simulation.step(this.placements, this.slotsByKey, this.cablesByKey, this.pipesByKey);
+        const result = this.simulation.step(this.placements, this.slotsByKey, this.energyLinks, this.pipeLinks);
         this.recordPipeFlows(result.pipeFlows);
         if (result.events.length > 0) this.lastMessage = result.events[0];
         this.renderWorld();
@@ -277,64 +270,29 @@ export class GameScene extends Phaser.Scene {
   }
 
   private drawEnergyCables(graphics: Phaser.GameObjects.Graphics, _placementByKey: Map<string, MachinePlacement>): void {
-    const drawn = new Set<string>();
-
-    this.cablesByKey.forEach((cables, key) => {
-      const fromTile = MAP_TILE_BY_KEY.get(key);
-      if (!fromTile) return;
-      const from = this.positionTile(fromTile);
-
-      (Object.keys(cables) as EdgeId[]).forEach((edgeId) => {
-        if (!cables[edgeId]) return;
-        const direction = EDGE_DIRECTIONS[edgeId];
-        const toKey = `${fromTile.q + direction.q},${fromTile.r + direction.r}`;
-
-        const drawKey = [key, toKey].sort().join('|');
-        if (drawn.has(drawKey)) return;
-        drawn.add(drawKey);
-
-        const toTile = MAP_TILE_BY_KEY.get(toKey);
-        if (!toTile) return;
-        const to = this.positionTile(toTile);
-        graphics.lineStyle(7, 0x4a3426, 0.58);
-        graphics.lineBetween(from.x, from.y - 12, to.x, to.y - 12);
-        graphics.lineStyle(3, 0xf0a147, 0.92);
-        graphics.lineBetween(from.x, from.y - 15, to.x, to.y - 15);
-      });
+    this.energyLinks.forEach((link) => {
+      const from = this.linkEndpointPosition(link.output);
+      const to = this.linkEndpointPosition(link.input);
+      if (!from || !to) return;
+      graphics.lineStyle(7, 0x4a3426, 0.5);
+      graphics.lineBetween(from.x, from.y, to.x, to.y);
+      graphics.lineStyle(3, 0xf0a147, 0.9);
+      graphics.lineBetween(from.x, from.y - 2, to.x, to.y - 2);
     });
   }
 
   private drawLogisticsPipes(graphics: Phaser.GameObjects.Graphics, _placementByKey: Map<string, MachinePlacement>): void {
-    const drawn = new Set<string>();
-
-    this.pipesByKey.forEach((pipes, key) => {
-      const fromTile = MAP_TILE_BY_KEY.get(key);
-      if (!fromTile) return;
-      const from = this.positionTile(fromTile);
-
-      (Object.keys(pipes) as EdgeId[]).forEach((edgeId) => {
-        const pipeItems = pipes[edgeId];
-        if (pipeItems.length === 0) return;
-        const direction = EDGE_DIRECTIONS[edgeId];
-        const toKey = `${fromTile.q + direction.q},${fromTile.r + direction.r}`;
-
-        pipeItems.forEach((pipeItem, pipeIndex) => {
-          const drawKey = [...[key, toKey].sort(), pipeItem].join('|');
-          if (drawn.has(drawKey)) return;
-          drawn.add(drawKey);
-
-          const toTile = MAP_TILE_BY_KEY.get(toKey);
-          if (!toTile) return;
-          const to = this.positionTile(toTile);
-          const pipe = MATERIAL_BY_NAME[pipeItem]?.pipe;
-          const color = pipe?.medium === 'fluid' ? 0x4a9bc2 : 0x72c97a;
-          const offset = pipe?.medium === 'fluid' ? -7 - pipeIndex * 2 : -1 + pipeIndex * 2;
-          graphics.lineStyle(6, 0x30271e, 0.42);
-          graphics.lineBetween(from.x, from.y + offset + 3, to.x, to.y + offset + 3);
-          graphics.lineStyle(2, color, 0.9);
-          graphics.lineBetween(from.x, from.y + offset, to.x, to.y + offset);
-        });
-      });
+    this.pipeLinks.forEach((link, index) => {
+      const from = this.linkEndpointPosition(link.output);
+      const to = this.linkEndpointPosition(link.input);
+      const pipe = MATERIAL_BY_NAME[link.pipeItem]?.pipe;
+      if (!from || !to || !pipe) return;
+      const color = pipe.medium === 'fluid' ? 0x4a9bc2 : 0x72c97a;
+      const offset = pipe.medium === 'fluid' ? -4 - (index % 3) * 2 : 2 + (index % 3) * 2;
+      graphics.lineStyle(6, 0x30271e, 0.42);
+      graphics.lineBetween(from.x, from.y + offset + 3, to.x, to.y + offset + 3);
+      graphics.lineStyle(2, color, 0.9);
+      graphics.lineBetween(from.x, from.y + offset, to.x, to.y + offset);
     });
 
     this.drawActivePipeFlowPulses(graphics);
@@ -345,14 +303,11 @@ export class GameScene extends Phaser.Scene {
     this.recentPipeFlows = this.recentPipeFlows.filter((flow) => flow.expiresAt > now);
 
     flows.forEach((flow) => {
-      const path = this.findExistingPipePath(flow.fromKey, flow.toKey, flow.pipeItem);
-      if (!path || path.length < 2) return;
       this.recentPipeFlows.push({
         ...flow,
         id: this.nextPipeFlowId,
-        path,
         startedAt: now,
-        expiresAt: now + Math.max(900, path.length * 180),
+        expiresAt: now + 900,
       });
       this.nextPipeFlowId += 1;
     });
@@ -365,30 +320,23 @@ export class GameScene extends Phaser.Scene {
     this.recentPipeFlows = this.recentPipeFlows.filter((flow) => flow.expiresAt > now);
 
     this.recentPipeFlows.forEach((flow) => {
-      const segmentCount = flow.path.length - 1;
       const age = Math.max(0, now - flow.startedAt);
       const duration = Math.max(1, flow.expiresAt - flow.startedAt);
-      const position = Math.min(segmentCount - 0.001, (age / duration) * (segmentCount + 0.65));
-      const segmentIndex = Math.max(0, Math.min(segmentCount - 1, Math.floor(position)));
-      const progress = Phaser.Math.Clamp(position - segmentIndex, 0, 1);
-      this.drawPipeFlowPulseOnSegment(graphics, flow, segmentIndex, progress);
+      const progress = Phaser.Math.Clamp(age / duration, 0, 1);
+      this.drawPipeFlowPulseOnLink(graphics, flow, progress);
     });
   }
 
-  private drawPipeFlowPulseOnSegment(graphics: Phaser.GameObjects.Graphics, flow: RecentPipeFlow, segmentIndex: number, progress: number): void {
-    const fromKey = flow.path[segmentIndex];
-    const toKey = flow.path[segmentIndex + 1];
-    const fromTile = MAP_TILE_BY_KEY.get(fromKey);
-    const toTile = MAP_TILE_BY_KEY.get(toKey);
-    const edgeId = this.edgeBetween(fromKey, toKey);
-    if (!fromTile || !toTile || !edgeId) return;
-
-    const from = this.positionTile(fromTile);
-    const to = this.positionTile(toTile);
+  private drawPipeFlowPulseOnLink(graphics: Phaser.GameObjects.Graphics, flow: RecentPipeFlow, progress: number): void {
+    const link = this.pipeLinks.find((candidate) => candidate.pipeItem === flow.pipeItem && candidate.output.key === flow.fromKey && candidate.input.key === flow.toKey);
+    if (!link) return;
+    const from = this.linkEndpointPosition(link.output);
+    const to = this.linkEndpointPosition(link.input);
+    if (!from || !to) return;
     const pipe = MATERIAL_BY_NAME[flow.pipeItem]?.pipe;
-    const pipeIndex = this.pipesByKey.get(fromKey)?.[edgeId].indexOf(flow.pipeItem) ?? 0;
+    const pipeIndex = Math.max(0, this.pipeLinks.indexOf(link));
     const color = flow.medium === 'fluid' ? 0x4a9bc2 : 0x72c97a;
-    const offset = pipe?.medium === 'fluid' ? -7 - Math.max(0, pipeIndex) * 2 : -1 + Math.max(0, pipeIndex) * 2;
+    const offset = pipe?.medium === 'fluid' ? -4 - (pipeIndex % 3) * 2 : 2 + (pipeIndex % 3) * 2;
     const x = Phaser.Math.Linear(from.x, to.x, progress);
     const y = Phaser.Math.Linear(from.y + offset, to.y + offset, progress);
 
@@ -401,29 +349,6 @@ export class GameScene extends Phaser.Scene {
     }
 
     graphics.fillRoundedRect(x - 3, y - 3, 6, 6, 1.5);
-  }
-
-  private findExistingPipePath(sourceKey: string, targetKey: string, pipeItem: string): string[] | null {
-    if (sourceKey === targetKey) return [sourceKey];
-
-    const open = [sourceKey];
-    const cameFrom = new Map<string, string | null>([[sourceKey, null]]);
-
-    while (open.length > 0) {
-      const current = open.shift();
-      if (!current) break;
-      if (current === targetKey) return reconstructPath(cameFrom, current);
-
-      EDGES.forEach((edge) => {
-        const next = this.neighborKey(current, edge.id);
-        if (!next || cameFrom.has(next)) return;
-        if (!this.isPipeEdgeConnected(current, next, edge.id, pipeItem)) return;
-        cameFrom.set(next, current);
-        open.push(next);
-      });
-    }
-
-    return null;
   }
 
   private drawConnectionOverlay(graphics: Phaser.GameObjects.Graphics, sortedTiles: PositionedTile[], placementByKey: Map<string, MachinePlacement>): void {
@@ -487,6 +412,14 @@ export class GameScene extends Phaser.Scene {
       x: tile.x + Math.sin(angle) * ring,
       y: centerY - 18 - Math.cos(angle) * ring * WORLD_TILT,
     };
+  }
+
+  private linkEndpointPosition(endpoint: EnergyLink['output']): { x: number; y: number } | null {
+    const tile = MAP_TILE_BY_KEY.get(endpoint.key);
+    const slots = this.slotsByKey.get(endpoint.key);
+    if (!tile || !slots) return null;
+    const positioned = this.positionTile(tile);
+    return this.hatchEndpointPosition(positioned, endpoint.edgeId, endpoint.slotIndex, slots[endpoint.edgeId]?.length ?? 3);
   }
 
   private drawOverlayHatchEndpoint(graphics: Phaser.GameObjects.Graphics, endpoint: HatchEndpoint, active: boolean): void {
@@ -623,15 +556,6 @@ export class GameScene extends Phaser.Scene {
     }
 
     const machineId = this.buildMachineId;
-    if (this.tileHasConnectors(key)) {
-      this.selectedKey = key;
-      this.lastMessage = 'That hex already contains cable or pipe infrastructure. Connector tiles cannot host machines.';
-      this.buildMachineId = null;
-      this.renderWorld();
-      this.publishHudState();
-      return;
-    }
-
     const deposit = DEPOSIT_BY_KEY.get(key);
     if (machineId === 'drill' && (!deposit || DEPOSITS[deposit.depositId].kind === 'fluid')) {
       this.selectedKey = key;
@@ -663,8 +587,6 @@ export class GameScene extends Phaser.Scene {
 
     this.placements.push({ q: tile.q, r: tile.r, machineId });
     this.slotsByKey.set(key, slotsForMachine(machineId));
-    this.cablesByKey.set(key, createEmptyCables());
-    this.pipesByKey.set(key, createEmptyPipes());
     this.selectedKey = key;
     this.lastMessage = `Placed ${MACHINES[machineId].name}.`;
     this.buildMachineId = null;
@@ -705,10 +627,10 @@ export class GameScene extends Phaser.Scene {
 
   private installHatch(edgeId: EdgeId, slotIndex: number, hatchType: HatchTypeId): void {
     if (!this.selectedKey) return;
-    this.installHatchOnMachine(this.selectedKey, edgeId, slotIndex, hatchType);
+    this.installHatchOnMachine(this.selectedKey, edgeId, slotIndex, hatchType, true);
   }
 
-  private installHatchOnMachine(machineKey: string, edgeId: EdgeId, slotIndex: number, hatchType: HatchTypeId): void {
+  private installHatchOnMachine(machineKey: string, edgeId: EdgeId, slotIndex: number, hatchType: HatchTypeId, selectMachine: boolean): void {
     this.hatchPreview = null;
     this.hatchDragType = null;
 
@@ -746,7 +668,7 @@ export class GameScene extends Phaser.Scene {
     }
 
     slots[edgeId][slotIndex] = hatchType;
-    this.selectedKey = machineKey;
+    if (selectMachine) this.selectedKey = machineKey;
     this.lastMessage = `Installed ${HATCH_TYPES[hatchType].name} on ${edgeId}${slotIndex + 1}.`;
     this.renderWorld();
     this.publishHudState();
@@ -839,7 +761,7 @@ export class GameScene extends Phaser.Scene {
       }
       this.moveHatch(fromEdgeId, fromSlotIndex ?? -1, target.edgeId, target.slotIndex);
     } else {
-      this.installHatchOnMachine(target.key, target.edgeId, target.slotIndex, hatchType);
+      this.installHatchOnMachine(target.key, target.edgeId, target.slotIndex, hatchType, Boolean(this.selectedPlacement()));
     }
     return true;
   }
@@ -937,6 +859,11 @@ export class GameScene extends Phaser.Scene {
     }
 
     const state = this.simulation.getMachineState(placement, slots);
+    if (state.internalStored > 0) {
+      this.lastMessage = `Empty internal buffer before returning ${MACHINES[placement.machineId].name}.`;
+      this.publishHudState();
+      return;
+    }
     const occupiedHatch = state.hatches.find((hatch) => hatch.stored > 0);
     if (occupiedHatch) {
       this.lastMessage = `Empty ${occupiedHatch.edgeId}${occupiedHatch.slotIndex + 1} before returning ${MACHINES[placement.machineId].name}.`;
@@ -1075,7 +1002,6 @@ export class GameScene extends Phaser.Scene {
     const tile = MAP_TILE_BY_KEY.get(key);
     if (!tile) return false;
     if (placementByKey.has(key)) return false;
-    if (this.tileHasConnectors(key)) return false;
 
     const deposit = DEPOSIT_BY_KEY.get(key);
     if (machineId === 'drill') return Boolean(deposit && DEPOSITS[deposit.depositId].kind !== 'fluid');
@@ -1083,19 +1009,8 @@ export class GameScene extends Phaser.Scene {
     return true;
   }
 
-  private tileHasConnectors(key: string): boolean {
-    const cables = this.cablesByKey.get(key);
-    if (cables && (Object.keys(cables) as EdgeId[]).some((edgeId) => cables[edgeId])) return true;
-
-    const pipes = this.pipesByKey.get(key);
-    return Boolean(pipes && (Object.keys(pipes) as EdgeId[]).some((edgeId) => pipes[edgeId].length > 0));
-  }
-
   private hasPlacedPipes(): boolean {
-    for (const pipes of this.pipesByKey.values()) {
-      if (EDGES.some((edge) => pipes[edge.id].length > 0)) return true;
-    }
-    return false;
+    return this.pipeLinks.length > 0;
   }
 
   private tileKeyFromClientPoint(clientX: number, clientY: number): string | null {
@@ -1219,7 +1134,7 @@ export class GameScene extends Phaser.Scene {
     if (mode === 'none') {
       this.lastMessage = 'Connection overlay closed.';
     } else {
-      this.lastMessage = `${this.connectionModeLabel(mode)} overlay active. Select a connector, then drag hatch endpoints or click tiles to run paths.`;
+      this.lastMessage = `${this.connectionModeLabel(mode)} overlay active. Select a connector, then drag directly between hatch endpoints.`;
     }
     this.renderWorld();
     this.publishHudState();
@@ -1249,7 +1164,7 @@ export class GameScene extends Phaser.Scene {
     this.connectionMode = mode;
     this.selectedConnectorItem = item;
     this.connectionSourceKey = null;
-    this.lastMessage = `${this.connectionModeLabel(mode)} overlay: selected ${item}. Drag between hatches or click tiles to run paths.`;
+    this.lastMessage = `${this.connectionModeLabel(mode)} overlay: selected ${item}. Drag directly between matching hatches.`;
     this.renderWorld();
     this.publishHudState();
   }
@@ -1286,37 +1201,11 @@ export class GameScene extends Phaser.Scene {
       return;
     }
 
-    if (!this.selectedConnectorItem) {
-      this.selectedKey = placement ? key : null;
-      this.lastMessage = 'Select a cable or pipe from the left panel first.';
-      this.renderWorld();
-      this.publishHudState();
-      return;
-    }
-
     this.selectedKey = placement ? key : null;
-    if (!this.connectionSourceKey) {
-      this.connectionSourceKey = key;
-      this.lastMessage = `Connection source set to ${placement ? MACHINES[placement.machineId].name : key}. Click another tile to run ${this.selectedConnectorItem}.`;
-      this.renderWorld();
-      this.publishHudState();
-      return;
-    }
-
-    if (this.connectionSourceKey === key) {
-      this.connectionSourceKey = null;
-      this.lastMessage = 'Connection source cleared.';
-      this.renderWorld();
-      this.publishHudState();
-      return;
-    }
-
-    const sourceKey = this.connectionSourceKey;
-    const connected = this.connectionMode === 'energy'
-      ? this.connectEnergy(sourceKey, key)
-      : this.connectLogistics(sourceKey, key);
-    if (connected) this.connectionSourceKey = key;
-
+    this.connectionSourceKey = null;
+    this.lastMessage = placement
+      ? `Selected ${MACHINES[placement.machineId].name}. Drag directly between hatch endpoints to connect.`
+      : 'Direct connections use hatch endpoints. Drag from one visible hatch to another.';
     this.renderWorld();
     this.publishHudState();
   }
@@ -1345,10 +1234,7 @@ export class GameScene extends Phaser.Scene {
     const connected = this.connectionMode === 'energy'
       ? this.connectEnergyEndpoints(source, target)
       : this.connectLogisticsEndpoints(source, target);
-    if (connected) {
-      this.connectionSourceKey = target.key;
-      this.selectedKey = target.key;
-    }
+    if (connected) this.connectionSourceKey = target.key;
 
     this.renderWorld();
     this.publishHudState();
@@ -1396,7 +1282,7 @@ export class GameScene extends Phaser.Scene {
       return false;
     }
 
-    return this.connectEndpointPair(source, target, LV_CABLE_ITEM, 'energy');
+    return this.addConnectorLink(source, target, LV_CABLE_ITEM, 'energy');
   }
 
   private connectLogisticsEndpoints(source: HatchEndpoint, target: HatchEndpoint): boolean {
@@ -1426,254 +1312,42 @@ export class GameScene extends Phaser.Scene {
       return false;
     }
 
-    return this.connectEndpointPair(source, target, pipeItem, 'logistics');
+    return this.addConnectorLink(source, target, pipeItem, 'logistics');
   }
 
-  private connectEndpointPair(source: HatchEndpoint, target: HatchEndpoint, connectorItem: string, mode: 'energy' | 'logistics'): boolean {
-    const path = this.connectorPathBetweenEndpoints(source, target, mode);
-    if (!path) return false;
-    return this.addConnectorPath(path, connectorItem, mode);
-  }
-
-  private connectEnergy(sourceKey: string, targetKey: string): boolean {
-    if (this.selectedConnectorItem !== LV_CABLE_ITEM) {
-      this.lastMessage = 'Select an LV energy cable for the energy overlay.';
-      return false;
-    }
-
-    const path = this.findTileConnectorPath(sourceKey, targetKey);
-    if (!path) return false;
-    return this.addConnectorPath(path, LV_CABLE_ITEM, 'energy');
-  }
-
-  private connectLogistics(sourceKey: string, targetKey: string): boolean {
-    const pipeItem = this.selectedConnectorItem;
-    const pipe = pipeItem ? MATERIAL_BY_NAME[pipeItem]?.pipe : undefined;
-    if (!pipeItem || !pipe) {
-      this.lastMessage = `Select a ${this.logisticsMediumForMode() ?? 'matching'} pipe for the ${this.connectionModeLabel()} overlay.`;
-      return false;
-    }
-
-    const logisticsMedium = this.logisticsMediumForMode();
-    if (logisticsMedium && pipe.medium !== logisticsMedium) {
-      this.lastMessage = `${this.connectionModeLabel()} only routes ${logisticsMedium} pipes.`;
-      return false;
-    }
-
-    const path = this.findTileConnectorPath(sourceKey, targetKey);
-    if (!path) return false;
-    return this.addConnectorPath(path, pipeItem, 'logistics');
-  }
-
-  private edgeBetween(sourceKey: string, targetKey: string): EdgeId | null {
-    const source = parseHexKey(sourceKey);
-    const target = parseHexKey(targetKey);
-    if (!source || !target) return null;
-
-    const deltaQ = target.q - source.q;
-    const deltaR = target.r - source.r;
-    return EDGES.find((edge) => EDGE_DIRECTIONS[edge.id].q === deltaQ && EDGE_DIRECTIONS[edge.id].r === deltaR)?.id ?? null;
-  }
-
-  private connectorPathBetweenEndpoints(source: HatchEndpoint, target: HatchEndpoint, mode: 'energy' | 'logistics'): string[] | null {
+  private addConnectorLink(source: HatchEndpoint, target: HatchEndpoint, connectorItem: string, mode: 'energy' | 'logistics'): boolean {
     if (source.key === target.key) {
       this.lastMessage = 'Connect hatches on different machines.';
-      return null;
-    }
-
-    const directEdge = this.edgeBetween(source.key, target.key);
-    if (directEdge && source.edgeId === directEdge && target.edgeId === OPPOSITE_EDGE[directEdge]) return [source.key, target.key];
-
-    const sourceExit = this.neighborKey(source.key, source.edgeId);
-    const targetExit = this.neighborKey(target.key, target.edgeId);
-    if (!sourceExit || !targetExit) {
-      this.lastMessage = `${mode === 'energy' ? 'Energy cables' : 'Pipes'} need valid world tiles outside both selected hatches.`;
-      return null;
-    }
-
-    if (sourceExit === target.key || targetExit === source.key) {
-      this.lastMessage = 'For adjacent machines, drop onto hatches that face each other across the shared edge.';
-      return null;
-    }
-
-    if (this.machineAtKey(sourceExit) || this.machineAtKey(targetExit)) {
-      this.lastMessage = `${mode === 'energy' ? 'Energy cables' : 'Pipes'} cannot route through another machine tile.`;
-      return null;
-    }
-
-    const blocked = new Set(this.placements.map((placement) => hexKey(placement)));
-    const middle = this.findConnectorPath(sourceExit, targetExit, blocked);
-    if (!middle) {
-      this.lastMessage = `No clear route for ${mode === 'energy' ? 'energy cable' : 'pipe'} path.`;
-      return null;
-    }
-
-    return [source.key, ...middle, target.key];
-  }
-
-  private findTileConnectorPath(sourceKey: string, targetKey: string): string[] | null {
-    if (!MAP_TILE_BY_KEY.has(sourceKey) || !MAP_TILE_BY_KEY.has(targetKey)) {
-      this.lastMessage = 'Connection path must stay inside the generated world.';
-      return null;
-    }
-
-    const blocked = new Set(this.placements.map((placement) => hexKey(placement)));
-    blocked.delete(sourceKey);
-    blocked.delete(targetKey);
-    const path = this.findConnectorPath(sourceKey, targetKey, blocked);
-    if (!path) this.lastMessage = 'No clear route for that connection path.';
-    return path;
-  }
-
-  private findConnectorPath(sourceKey: string, targetKey: string, blocked: Set<string>): string[] | null {
-    if (sourceKey === targetKey) return [sourceKey];
-    if (!MAP_TILE_BY_KEY.has(sourceKey) || !MAP_TILE_BY_KEY.has(targetKey)) return null;
-
-    const open = [sourceKey];
-    const cameFrom = new Map<string, string | null>([[sourceKey, null]]);
-    const cost = new Map<string, number>([[sourceKey, 0]]);
-    const closed = new Set<string>();
-    let iterations = 0;
-
-    while (open.length > 0 && iterations < 20000) {
-      iterations += 1;
-      let bestIndex = 0;
-      let bestScore = Number.POSITIVE_INFINITY;
-      for (let index = 0; index < open.length; index += 1) {
-        const candidate = open[index];
-        const score = (cost.get(candidate) ?? 0) + hexDistance(candidate, targetKey);
-        if (score >= bestScore) continue;
-        bestScore = score;
-        bestIndex = index;
-      }
-
-      const current = open.splice(bestIndex, 1)[0];
-      if (current === targetKey) return reconstructPath(cameFrom, current);
-      closed.add(current);
-
-      EDGES.forEach((edge) => {
-        const next = this.neighborKey(current, edge.id);
-        if (!next || closed.has(next)) return;
-        if (blocked.has(next) && next !== targetKey) return;
-        const nextCost = (cost.get(current) ?? 0) + 1;
-        if (cost.has(next) && nextCost >= (cost.get(next) ?? 0)) return;
-        cameFrom.set(next, current);
-        cost.set(next, nextCost);
-        if (!open.includes(next)) open.push(next);
-      });
-    }
-
-    return null;
-  }
-
-  private addConnectorPath(path: string[], connectorItem: string, mode: 'energy' | 'logistics'): boolean {
-    if (path.length < 2) {
-      this.lastMessage = 'Connection path needs at least two tiles.';
       return false;
     }
+    const outputEndpoint = HATCH_TYPES[source.hatchType].direction === 'out' ? source : target;
+    const inputEndpoint = outputEndpoint === source ? target : source;
+    const link = {
+      output: hatchLinkEndpoint(outputEndpoint),
+      input: hatchLinkEndpoint(inputEndpoint),
+    };
+    const existingIndex = mode === 'energy'
+      ? this.energyLinks.findIndex((candidate) => sameHatchLink(candidate, link))
+      : this.pipeLinks.findIndex((candidate) => candidate.pipeItem === connectorItem && sameHatchLink(candidate, link));
 
-    const segments = path.slice(0, -1).map((sourceKey, index) => {
-      const targetKey = path[index + 1];
-      const edgeId = this.edgeBetween(sourceKey, targetKey);
-      return edgeId ? { sourceKey, targetKey, edgeId, targetEdgeId: OPPOSITE_EDGE[edgeId] } : null;
-    });
-    if (segments.some((segment) => !segment)) {
-      this.lastMessage = 'Connection paths can only use adjacent hexes.';
-      return false;
-    }
-
-    const missingSegments = segments.filter((segment): segment is NonNullable<typeof segment> => {
-      if (!segment) return false;
-      return mode === 'energy'
-        ? !this.hasEnergySegment(segment.sourceKey, segment.targetKey, segment.edgeId)
-        : !this.hasPipeSegment(segment.sourceKey, segment.targetKey, segment.edgeId, connectorItem);
-    });
-
-    if (missingSegments.length === 0) {
-      this.removeConnectorSegments(segments.filter((segment): segment is NonNullable<typeof segment> => Boolean(segment)), connectorItem, mode);
+    if (existingIndex >= 0) {
+      if (mode === 'energy') this.energyLinks.splice(existingIndex, 1);
+      else this.pipeLinks.splice(existingIndex, 1);
+      this.simulation.storeInventoryItem(connectorItem, this.placements, 1);
+      this.lastMessage = `Removed direct ${connectorItem} link.`;
       return true;
     }
 
-    if (this.simulation.getInventoryCount(connectorItem) < missingSegments.length) {
-      this.lastMessage = `Need ${missingSegments.length} ${connectorItem} for that path.`;
+    if (this.simulation.getInventoryCount(connectorItem) < 1) {
+      this.lastMessage = `Need 1 ${connectorItem} for that direct link.`;
       return false;
     }
 
-    for (let index = 0; index < missingSegments.length; index += 1) this.simulation.consumeInventoryItem(connectorItem);
-    missingSegments.forEach((segment) => {
-      if (mode === 'energy') this.setEnergySegment(segment.sourceKey, segment.targetKey, segment.edgeId);
-      else this.setPipeSegment(segment.sourceKey, segment.targetKey, segment.edgeId, connectorItem);
-    });
-
-    this.lastMessage = `Placed ${missingSegments.length} ${connectorItem} segment${missingSegments.length === 1 ? '' : 's'}.`;
+    this.simulation.consumeInventoryItem(connectorItem);
+    if (mode === 'energy') this.energyLinks.push(link);
+    else this.pipeLinks.push({ ...link, pipeItem: connectorItem });
+    this.lastMessage = `Placed direct ${connectorItem} link.`;
     return true;
-  }
-
-  private removeConnectorSegments(segments: { sourceKey: string; targetKey: string; edgeId: EdgeId }[], connectorItem: string, mode: 'energy' | 'logistics'): void {
-    segments.forEach((segment) => {
-      if (mode === 'energy') this.removeEnergySegment(segment.sourceKey, segment.targetKey, segment.edgeId);
-      else this.removePipeSegment(segment.sourceKey, segment.targetKey, segment.edgeId, connectorItem);
-    });
-    this.simulation.storeInventoryItem(connectorItem, this.placements, segments.length);
-    this.lastMessage = `Removed ${segments.length} ${connectorItem} segment${segments.length === 1 ? '' : 's'} and returned them to storage.`;
-  }
-
-  private hasEnergySegment(sourceKey: string, targetKey: string, edgeId: EdgeId): boolean {
-    const targetEdgeId = OPPOSITE_EDGE[edgeId];
-    return Boolean(this.cablesByKey.get(sourceKey)?.[edgeId] || this.cablesByKey.get(targetKey)?.[targetEdgeId]);
-  }
-
-  private setEnergySegment(sourceKey: string, targetKey: string, edgeId: EdgeId): void {
-    const targetEdgeId = OPPOSITE_EDGE[edgeId];
-    const sourceCables = this.cablesByKey.get(sourceKey) ?? createEmptyCables();
-    const targetCables = this.cablesByKey.get(targetKey) ?? createEmptyCables();
-    sourceCables[edgeId] = true;
-    targetCables[targetEdgeId] = true;
-    this.cablesByKey.set(sourceKey, sourceCables);
-    this.cablesByKey.set(targetKey, targetCables);
-  }
-
-  private removeEnergySegment(sourceKey: string, targetKey: string, edgeId: EdgeId): void {
-    const targetEdgeId = OPPOSITE_EDGE[edgeId];
-    const sourceCables = this.cablesByKey.get(sourceKey);
-    const targetCables = this.cablesByKey.get(targetKey);
-    if (sourceCables) sourceCables[edgeId] = false;
-    if (targetCables) targetCables[targetEdgeId] = false;
-  }
-
-  private hasPipeSegment(sourceKey: string, targetKey: string, edgeId: EdgeId, pipeItem: string): boolean {
-    const targetEdgeId = OPPOSITE_EDGE[edgeId];
-    return Boolean(this.pipesByKey.get(sourceKey)?.[edgeId]?.includes(pipeItem) || this.pipesByKey.get(targetKey)?.[targetEdgeId]?.includes(pipeItem));
-  }
-
-  private setPipeSegment(sourceKey: string, targetKey: string, edgeId: EdgeId, pipeItem: string): void {
-    const targetEdgeId = OPPOSITE_EDGE[edgeId];
-    const sourcePipes = this.pipesByKey.get(sourceKey) ?? createEmptyPipes();
-    const targetPipes = this.pipesByKey.get(targetKey) ?? createEmptyPipes();
-    if (!sourcePipes[edgeId].includes(pipeItem)) sourcePipes[edgeId].push(pipeItem);
-    if (!targetPipes[targetEdgeId].includes(pipeItem)) targetPipes[targetEdgeId].push(pipeItem);
-    this.pipesByKey.set(sourceKey, sourcePipes);
-    this.pipesByKey.set(targetKey, targetPipes);
-  }
-
-  private removePipeSegment(sourceKey: string, targetKey: string, edgeId: EdgeId, pipeItem: string): void {
-    const targetEdgeId = OPPOSITE_EDGE[edgeId];
-    const sourcePipes = this.pipesByKey.get(sourceKey);
-    const targetPipes = this.pipesByKey.get(targetKey);
-    if (sourcePipes) sourcePipes[edgeId] = sourcePipes[edgeId].filter((item) => item !== pipeItem);
-    if (targetPipes) targetPipes[targetEdgeId] = targetPipes[targetEdgeId].filter((item) => item !== pipeItem);
-  }
-
-  private neighborKey(key: string, edgeId: EdgeId): string | null {
-    const coord = parseHexKey(key);
-    if (!coord) return null;
-    const direction = EDGE_DIRECTIONS[edgeId];
-    const nextKey = `${coord.q + direction.q},${coord.r + direction.r}`;
-    return MAP_TILE_BY_KEY.has(nextKey) ? nextKey : null;
-  }
-
-  private machineAtKey(key: string): boolean {
-    return this.placements.some((placement) => hexKey(placement) === key);
   }
 
   private machineSupportsCurrentConnector(key: string): boolean {
@@ -1705,7 +1379,7 @@ export class GameScene extends Phaser.Scene {
     const selectedPlacement = this.selectedKey ? this.placements.find((placement) => hexKey(placement) === this.selectedKey) : undefined;
     const selectedTile = this.selectedKey ? MAP_TILE_BY_KEY.get(this.selectedKey) : undefined;
     const selectedDeposit = this.selectedKey ? DEPOSIT_BY_KEY.get(this.selectedKey) : undefined;
-    const snapshot = this.simulation.getSnapshot(this.placements, this.slotsByKey, this.cablesByKey);
+    const snapshot = this.simulation.getSnapshot(this.placements, this.slotsByKey, this.energyLinks);
     const selectedPowerGridId = this.selectedKey
       ? snapshot.powerGrids
         .filter((grid) => grid.keys.includes(this.selectedKey ?? ''))
@@ -1719,7 +1393,6 @@ export class GameScene extends Phaser.Scene {
       selectedMachine: selectedPlacement ? MACHINES[selectedPlacement.machineId] : undefined,
       selectedDeposit: selectedPlacement ? undefined : selectedDeposit,
       slots: selectedPlacement ? this.slotsByKey.get(hexKey(selectedPlacement)) : undefined,
-      cables: selectedPlacement ? this.cablesByKey.get(hexKey(selectedPlacement)) : undefined,
       selectedMachineState: selectedPlacement ? snapshot.machineStates[hexKey(selectedPlacement)] : undefined,
       connectionMode: this.connectionMode,
       selectedConnectorItem: this.selectedConnectorItem,
@@ -1737,32 +1410,17 @@ export class GameScene extends Phaser.Scene {
   private getLogisticsSummary(): LogisticsSummary {
     const machineKeys = new Set(this.placements.map((placement) => hexKey(placement)));
     const connectorKeys = new Set<string>();
-    const energySegments = new Set<string>();
-    const pipeSegmentsByItem = new Map<string, Set<string>>();
+    const pipeSegmentsByItem = new Map<string, number>();
 
-    this.cablesByKey.forEach((cables, key) => {
-      EDGES.forEach((edge) => {
-        if (!cables[edge.id]) return;
-        const nextKey = this.neighborKey(key, edge.id);
-        if (!nextKey) return;
-        connectorKeys.add(key);
-        connectorKeys.add(nextKey);
-        energySegments.add(connectionSegmentKey(key, nextKey));
-      });
+    this.energyLinks.forEach((link) => {
+      connectorKeys.add(link.output.key);
+      connectorKeys.add(link.input.key);
     });
 
-    this.pipesByKey.forEach((pipes, key) => {
-      EDGES.forEach((edge) => {
-        const nextKey = this.neighborKey(key, edge.id);
-        if (!nextKey) return;
-        pipes[edge.id].forEach((pipeItem) => {
-          connectorKeys.add(key);
-          connectorKeys.add(nextKey);
-          const segments = pipeSegmentsByItem.get(pipeItem) ?? new Set<string>();
-          segments.add(connectionSegmentKey(key, nextKey));
-          pipeSegmentsByItem.set(pipeItem, segments);
-        });
-      });
+    this.pipeLinks.forEach((link) => {
+      connectorKeys.add(link.output.key);
+      connectorKeys.add(link.input.key);
+      pipeSegmentsByItem.set(link.pipeItem, (pipeSegmentsByItem.get(link.pipeItem) ?? 0) + 1);
     });
 
     const pipeNetworks = [...pipeSegmentsByItem.entries()]
@@ -1773,16 +1431,16 @@ export class GameScene extends Phaser.Scene {
           medium: pipe?.medium ?? 'item',
           rate: pipe?.rate ?? 0,
           unit: pipe?.unit ?? 'items/s',
-          segments: segments.size,
+          segments,
           networks: this.countPipeNetworks(item),
         };
       })
       .sort((a, b) => a.medium.localeCompare(b.medium) || a.item.localeCompare(b.item));
 
     return {
-      connectorTiles: [...connectorKeys].filter((key) => !machineKeys.has(key)).length,
+      connectorTiles: 0,
       machineConnectorTiles: [...connectorKeys].filter((key) => machineKeys.has(key)).length,
-      energySegments: energySegments.size,
+      energySegments: this.energyLinks.length,
       energyNetworks: this.countEnergyNetworks(),
       pipeSegments: pipeNetworks.reduce((total, pipe) => total + pipe.segments, 0),
       itemPipeSegments: pipeNetworks.filter((pipe) => pipe.medium === 'item').reduce((total, pipe) => total + pipe.segments, 0),
@@ -1792,77 +1450,11 @@ export class GameScene extends Phaser.Scene {
   }
 
   private countEnergyNetworks(): number {
-    const visited = new Set<string>();
-    let networks = 0;
-
-    [...this.cablesByKey.keys()].forEach((startKey) => {
-      if (visited.has(startKey) || !this.hasEnergyOnTile(startKey)) return;
-      networks += 1;
-      const queue = [startKey];
-      visited.add(startKey);
-
-      while (queue.length > 0) {
-        const key = queue.shift();
-        if (!key) break;
-        EDGES.forEach((edge) => {
-          const nextKey = this.neighborKey(key, edge.id);
-          if (!nextKey || visited.has(nextKey) || !this.isEnergyEdgeConnected(key, nextKey, edge.id)) return;
-          visited.add(nextKey);
-          queue.push(nextKey);
-        });
-      }
-    });
-
-    return networks;
+    return countMachineLinkNetworks(this.energyLinks);
   }
 
   private countPipeNetworks(pipeItem: string): number {
-    const visited = new Set<string>();
-    let networks = 0;
-
-    [...this.pipesByKey.keys()].forEach((startKey) => {
-      if (visited.has(startKey) || !this.hasPipeOnTile(startKey, pipeItem)) return;
-      networks += 1;
-      const queue = [startKey];
-      visited.add(startKey);
-
-      while (queue.length > 0) {
-        const key = queue.shift();
-        if (!key) break;
-        EDGES.forEach((edge) => {
-          const nextKey = this.neighborKey(key, edge.id);
-          if (!nextKey || visited.has(nextKey) || !this.isPipeEdgeConnected(key, nextKey, edge.id, pipeItem)) return;
-          visited.add(nextKey);
-          queue.push(nextKey);
-        });
-      }
-    });
-
-    return networks;
-  }
-
-  private hasEnergyOnTile(key: string): boolean {
-    const cables = this.cablesByKey.get(key);
-    return Boolean(cables && EDGES.some((edge) => cables[edge.id]));
-  }
-
-  private hasPipeOnTile(key: string, pipeItem: string): boolean {
-    const pipes = this.pipesByKey.get(key);
-    return Boolean(pipes && EDGES.some((edge) => pipes[edge.id].includes(pipeItem)));
-  }
-
-  private isEnergyEdgeConnected(sourceKey: string, targetKey: string, edgeId: EdgeId): boolean {
-    const targetEdgeId = OPPOSITE_EDGE[edgeId];
-    return Boolean(this.cablesByKey.get(sourceKey)?.[edgeId] || this.cablesByKey.get(targetKey)?.[targetEdgeId]);
-  }
-
-  private isPipeEdgeConnected(sourceKey: string, targetKey: string, edgeId: EdgeId, pipeItem: string): boolean {
-    const targetEdgeId = OPPOSITE_EDGE[edgeId];
-    return Boolean(this.pipesByKey.get(sourceKey)?.[edgeId]?.includes(pipeItem) || this.pipesByKey.get(targetKey)?.[targetEdgeId]?.includes(pipeItem));
-  }
-
-  private hasStorageController(): boolean {
-    return this.placements.some((placement) => placement.machineId === 'controller' || placement.machineId === 'netctrl');
+    return countMachineLinkNetworks(this.pipeLinks.filter((link) => link.pipeItem === pipeItem));
   }
 
   private getViewWindow(): ViewWindow {
@@ -2045,43 +1637,10 @@ function hasHatch(slots: SlotGrid | undefined, hatchType: HatchTypeId): boolean 
   return Object.values(slots).some((edgeSlots) => edgeSlots.includes(hatchType));
 }
 
-function parseHexKey(key: string): { q: number; r: number } | null {
-  const [q, r] = key.split(',').map(Number);
-  if (!Number.isFinite(q) || !Number.isFinite(r)) return null;
-  return { q, r };
-}
-
-function hexDistance(sourceKey: string, targetKey: string): number {
-  const source = parseHexKey(sourceKey);
-  const target = parseHexKey(targetKey);
-  if (!source || !target) return Number.POSITIVE_INFINITY;
-  const dq = source.q - target.q;
-  const dr = source.r - target.r;
-  return (Math.abs(dq) + Math.abs(dr) + Math.abs(dq + dr)) / 2;
-}
-
-function reconstructPath(cameFrom: Map<string, string | null>, targetKey: string): string[] {
-  const path = [targetKey];
-  let current = cameFrom.get(targetKey) ?? null;
-  while (current) {
-    path.push(current);
-    current = cameFrom.get(current) ?? null;
-  }
-  return path.reverse();
-}
-
-function connectionSegmentKey(firstKey: string, secondKey: string): string {
-  return [firstKey, secondKey].sort().join('|');
-}
-
 function slotOffsets(count: number): number[] {
   if (count <= 1) return [0];
   if (count === 2) return [-0.55, 0.55];
   return [-1, 0, 1];
-}
-
-function hasEdgeHatch(slots: SlotGrid | undefined, edgeId: EdgeId, hatchType: HatchTypeId): boolean {
-  return slots?.[edgeId]?.includes(hatchType) ?? false;
 }
 
 function isEnergyHatch(hatchType: HatchTypeId): boolean {
@@ -2092,6 +1651,49 @@ function isOpposingHatchPair(first: HatchTypeId, second: HatchTypeId): boolean {
   return HATCH_TYPES[first].direction !== HATCH_TYPES[second].direction
     && (HATCH_TYPES[first].direction === 'in' || HATCH_TYPES[first].direction === 'out')
     && (HATCH_TYPES[second].direction === 'in' || HATCH_TYPES[second].direction === 'out');
+}
+
+function hatchLinkEndpoint(endpoint: HatchEndpoint): EnergyLink['output'] {
+  return { key: endpoint.key, edgeId: endpoint.edgeId, slotIndex: endpoint.slotIndex };
+}
+
+function sameHatchLink(first: EnergyLink, second: EnergyLink): boolean {
+  return sameHatchEndpoint(first.output, second.output) && sameHatchEndpoint(first.input, second.input);
+}
+
+function sameHatchEndpoint(first: EnergyLink['output'], second: EnergyLink['output']): boolean {
+  return first.key === second.key && first.edgeId === second.edgeId && first.slotIndex === second.slotIndex;
+}
+
+function countMachineLinkNetworks(links: EnergyLink[]): number {
+  const adjacency = new Map<string, Set<string>>();
+  links.forEach((link) => {
+    const outputLinks = adjacency.get(link.output.key) ?? new Set<string>();
+    const inputLinks = adjacency.get(link.input.key) ?? new Set<string>();
+    outputLinks.add(link.input.key);
+    inputLinks.add(link.output.key);
+    adjacency.set(link.output.key, outputLinks);
+    adjacency.set(link.input.key, inputLinks);
+  });
+
+  const visited = new Set<string>();
+  let networks = 0;
+  adjacency.forEach((_neighbors, startKey) => {
+    if (visited.has(startKey)) return;
+    networks += 1;
+    const queue = [startKey];
+    visited.add(startKey);
+    while (queue.length > 0) {
+      const key = queue.shift();
+      if (!key) break;
+      adjacency.get(key)?.forEach((nextKey) => {
+        if (visited.has(nextKey)) return;
+        visited.add(nextKey);
+        queue.push(nextKey);
+      });
+    }
+  });
+  return networks;
 }
 
 function hatchDirectionColor(hatchType: HatchTypeId): number {

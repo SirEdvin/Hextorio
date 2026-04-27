@@ -1,4 +1,4 @@
-import { DEPOSIT_BY_KEY, DEPOSITS, EDGE_DIRECTIONS, EDGES, ENERGY_TICKS_PER_SECOND, generatorBatteryCapacity, MAP_TILE_BY_KEY, MATERIAL_BY_NAME, type CableGrid, type EdgeId, type HatchTypeId, type Inventory, MANUAL_RECIPES, type MachinePlacement, MACHINES, OPPOSITE_EDGE, type PipeGrid, type SlotGrid } from '../data';
+import { DEPOSIT_BY_KEY, DEPOSITS, EDGES, ENERGY_TICKS_PER_SECOND, type EnergyLink, generatorBatteryCapacity, MAP_TILE_BY_KEY, MATERIAL_BY_NAME, type EdgeId, type HatchTypeId, type Inventory, MANUAL_RECIPES, type MachinePlacement, MACHINES, type PipeLink, type SlotGrid } from '../data';
 import { hexKey } from '../hex';
 
 export interface ManualCraftJob {
@@ -51,6 +51,9 @@ export interface PowerGridSnapshot {
 export interface MachineStateSnapshot {
   energyStored: number;
   energyCapacity: number;
+  internalStored: number;
+  internalCapacity: number;
+  internalContents: [string, number][];
   workSeconds: number;
   active: boolean;
   status: string;
@@ -104,28 +107,16 @@ interface ManualCraftPlan {
 }
 
 interface MachineRuntimeState {
+  machineId: MachinePlacement['machineId'];
   workSeconds: number;
   active: boolean;
   status: string;
   hatches: Record<string, HatchRuntimeState>;
+  internalBuffer: Inventory;
+  internalEnergy: number;
 }
 
 interface HatchRuntimeState extends HatchStateSnapshot {
-}
-
-interface EnergyPort {
-  id: string;
-  key: string;
-  edgeId: EdgeId;
-  hatchType: HatchTypeId;
-  placement: MachinePlacement;
-  slots: SlotGrid | undefined;
-  state: MachineRuntimeState;
-  hatches: HatchRuntimeState[];
-}
-
-interface PipePort extends EnergyPort {
-  pipeItem: string;
 }
 
 const MAX_MANUAL_GENERATOR_SECONDS = 60;
@@ -137,6 +128,9 @@ const PUMP_FLUID_PER_SECOND = 1000;
 const STEAM_TURBINE_WATER_PER_SECOND = 250;
 const STEAM_TURBINE_COAL_SECONDS = 4;
 const STORAGE_CONTENT_TYPES = 5;
+const STORAGE_ITEM_CAPACITY = STORAGE_CONTENT_TYPES * LV_ITEM_HATCH_CAPACITY;
+const STORAGE_FLUID_CAPACITY = STORAGE_CONTENT_TYPES * LV_FLUID_HATCH_CAPACITY;
+const BATTERY_BUFFER_CAPACITY = 6 * LV_HATCH_ENERGY_CAPACITY;
 
 export class FactorySimulation {
   private tick = 0;
@@ -169,7 +163,7 @@ export class FactorySimulation {
     'Copper Fluid Pipe': 64,
   };
 
-  step(placements: MachinePlacement[], slotsByKey: Map<string, SlotGrid>, cablesByKey: Map<string, CableGrid>, pipesByKey: Map<string, PipeGrid>): FactoryStepResult {
+  step(placements: MachinePlacement[], slotsByKey: Map<string, SlotGrid>, energyLinks: EnergyLink[], pipeLinks: PipeLink[]): FactoryStepResult {
     this.tick += 1;
     this.syncMachineStates(placements, slotsByKey);
     this.runningLastTick = 0;
@@ -218,16 +212,14 @@ export class FactorySimulation {
       if (result) events.push(result);
     });
 
-    this.routeBuiltInBuffers(placements, slotsByKey);
-    this.transferPipeContents(placements, slotsByKey, pipesByKey, events, pipeFlows);
+    this.transferPipeContents(placements, slotsByKey, pipeLinks, events, pipeFlows);
 
     placements.filter((placement) => placement.machineId === 'turbine').forEach((placement) => {
       const result = this.runSteamTurbine(placement, slotsByKey.get(hexKey(placement)));
       if (result) events.push(result);
     });
 
-    this.routeBuiltInBuffers(placements, slotsByKey);
-    this.transferCableEnergy(placements, slotsByKey, cablesByKey, events);
+    this.transferCableEnergy(placements, slotsByKey, energyLinks, events);
 
     this.updatePowerTotals();
 
@@ -304,6 +296,10 @@ export class FactorySimulation {
     if (!state) return 'Select a placed machine first.';
 
     const collected: Inventory = {};
+    if (state.machineId === 'storage') {
+      addInventory(collected, state.internalBuffer);
+      state.internalBuffer = {};
+    }
     Object.values(state.hatches).forEach((hatch) => {
       if (hatch.typeId !== 'item_out' || !hatch.content || hatch.stored <= 0) return;
       collected[hatch.content] = (collected[hatch.content] ?? 0) + hatch.stored;
@@ -364,10 +360,10 @@ export class FactorySimulation {
     return cancelled.length === 1 ? `Cancelled ${job.name}.` : `Cancelled ${job.name} and ${cancelled.length - 1} dependent jobs.`;
   }
 
-  getSnapshot(placements: MachinePlacement[], slotsByKey: Map<string, SlotGrid>, cablesByKey: Map<string, CableGrid>): FactorySnapshot {
+  getSnapshot(placements: MachinePlacement[], slotsByKey: Map<string, SlotGrid>, energyLinks: EnergyLink[]): FactorySnapshot {
     this.syncMachineStates(placements, slotsByKey);
     this.updatePowerTotals();
-    const powerGrids = this.computePowerGrids(placements, slotsByKey, cablesByKey);
+    const powerGrids = this.computePowerGrids(placements, slotsByKey, energyLinks);
     const gridPowerStored = powerGrids.reduce((total, grid) => total + grid.stored, 0);
     const gridPowerCapacity = powerGrids.reduce((total, grid) => total + grid.capacity, 0);
     const meshChannelsCapacity = this.computeMeshChannelsCapacity(placements);
@@ -734,139 +730,78 @@ export class FactorySimulation {
     return types.has(content) || types.size < STORAGE_CONTENT_TYPES;
   }
 
-  private transferCableEnergy(placements: MachinePlacement[], slotsByKey: Map<string, SlotGrid>, cablesByKey: Map<string, CableGrid>, events: string[]): void {
+  private transferCableEnergy(placements: MachinePlacement[], slotsByKey: Map<string, SlotGrid>, energyLinks: EnergyLink[], events: string[]): void {
     const placementByKey = new Map(placements.map((placement) => [hexKey(placement), placement]));
-    const visited = new Set<string>();
 
-    [...cablesByKey.keys()].forEach((startKey) => {
-      if (visited.has(startKey) || !hasAnyCable(cablesByKey.get(startKey))) return;
-      const component = collectCableComponent(startKey, cablesByKey, visited);
-      const outputs = this.collectEnergyPorts(component, placementByKey, slotsByKey, cablesByKey, 'energy_out');
-      const inputs = this.collectEnergyPorts(component, placementByKey, slotsByKey, cablesByKey, 'energy_in');
-      const inputRemaining = new Map(inputs.map((input) => [input.id, input.hatches.length * LV_HATCH_ENERGY_TRANSFER_PER_SECOND]));
+    energyLinks.forEach((link) => {
+      const outputPlacement = placementByKey.get(link.output.key);
+      const inputPlacement = placementByKey.get(link.input.key);
+      if (!outputPlacement || !inputPlacement) return;
+      const outputSlots = slotsByKey.get(link.output.key);
+      const inputSlots = slotsByKey.get(link.input.key);
+      const outputState = this.ensureMachineState(outputPlacement, outputSlots);
+      const inputState = this.ensureMachineState(inputPlacement, inputSlots);
+      const outputHatch = this.getHatchAt(link.output.key, outputSlots, 'energy_out', link.output.edgeId, link.output.slotIndex);
+      const inputHatch = this.getHatchAt(link.input.key, inputSlots, 'energy_in', link.input.edgeId, link.input.slotIndex);
+      if (!outputHatch || !inputHatch) return;
 
-      outputs.forEach((output) => {
-        let outputRemaining = output.hatches.length * LV_HATCH_ENERGY_TRANSFER_PER_SECOND;
-        inputs.forEach((input) => {
-          if (outputRemaining <= 0) return;
-          const remainingInput = inputRemaining.get(input.id) ?? 0;
-          if (remainingInput <= 0) return;
+      const transfer = Math.min(
+        LV_HATCH_ENERGY_TRANSFER_PER_SECOND,
+        this.availableEnergyForPort(outputState, outputHatch),
+        this.fillableEnergyForPort(inputState, inputHatch),
+      );
+      if (transfer <= 0) return;
 
-          const transfer = Math.min(
-            outputRemaining,
-            remainingInput,
-            this.getStoredAmount(output.key, output.slots, 'energy_out', output.edgeId),
-            this.getFillableAmount(input.key, input.slots, 'energy_in', undefined, input.edgeId),
-          );
-          if (transfer <= 0) return;
+      const drained = this.drainEnergyPort(outputState, outputHatch, transfer);
+      const stored = this.fillEnergyPort(inputState, inputHatch, drained);
+      if (stored <= 0) return;
 
-          const drained = this.drainHatches(output.key, output.slots, 'energy_out', transfer, output.edgeId);
-          const stored = this.fillHatches(input.key, input.slots, 'energy_in', drained, undefined, input.edgeId);
-          if (stored <= 0) return;
-
-          outputRemaining -= stored;
-          inputRemaining.set(input.id, Math.max(0, remainingInput - stored));
-          output.state.active = true;
-          input.state.status = `Received ${stored} EU into input hatches.`;
-          events.push(`Transferred ${stored} EU to ${MACHINES[input.placement.machineId].name}.`);
-        });
-      });
+      outputState.active = true;
+      inputState.status = `Received ${stored} EU.`;
+      events.push(`Transferred ${stored} EU to ${MACHINES[inputPlacement.machineId].name}.`);
     });
   }
 
-  private collectEnergyPorts(component: Set<string>, placementByKey: Map<string, MachinePlacement>, slotsByKey: Map<string, SlotGrid>, cablesByKey: Map<string, CableGrid>, hatchType: 'energy_in' | 'energy_out'): EnergyPort[] {
-    const ports: EnergyPort[] = [];
-    component.forEach((key) => {
-      const placement = placementByKey.get(key);
-      if (!placement) return;
-      const slots = slotsByKey.get(key);
-      const state = this.ensureMachineState(placement, slots);
-
-      EDGES.forEach((edge) => {
-        if (!hasEdgeHatch(slots, edge.id, hatchType)) return;
-        if (!isCablePortConnected(cablesByKey, key, edge.id)) return;
-        const hatches = this.getHatches(key, slots, hatchType, edge.id);
-        if (hatches.length === 0) return;
-        ports.push({ id: `${key}:${edge.id}:${hatchType}`, key, edgeId: edge.id, hatchType, placement, slots, state, hatches });
-      });
-    });
-    return ports;
-  }
-
-  private transferPipeContents(placements: MachinePlacement[], slotsByKey: Map<string, SlotGrid>, pipesByKey: Map<string, PipeGrid>, events: string[], pipeFlows: PipeFlowSnapshot[]): void {
+  private transferPipeContents(placements: MachinePlacement[], slotsByKey: Map<string, SlotGrid>, pipeLinks: PipeLink[], events: string[], pipeFlows: PipeFlowSnapshot[]): void {
     const placementByKey = new Map(placements.map((placement) => [hexKey(placement), placement]));
-    const pipeItems = collectPipeItems(pipesByKey);
+    pipeLinks.forEach((link) => {
+      const pipe = MATERIAL_BY_NAME[link.pipeItem]?.pipe;
+      const outputPlacement = placementByKey.get(link.output.key);
+      const inputPlacement = placementByKey.get(link.input.key);
+      if (!pipe || !outputPlacement || !inputPlacement) return;
 
-    pipeItems.forEach((pipeItem) => {
-      const pipe = MATERIAL_BY_NAME[pipeItem]?.pipe;
-      if (!pipe) return;
+      const outputSlots = slotsByKey.get(link.output.key);
+      const inputSlots = slotsByKey.get(link.input.key);
+      const outputState = this.ensureMachineState(outputPlacement, outputSlots);
+      const inputState = this.ensureMachineState(inputPlacement, inputSlots);
       const hatchOut: HatchTypeId = pipe.medium === 'fluid' ? 'fluid_out' : 'item_out';
       const hatchIn: HatchTypeId = pipe.medium === 'fluid' ? 'fluid_in' : 'item_in';
-      const visited = new Set<string>();
+      const sourceHatch = this.getHatchAt(link.output.key, outputSlots, hatchOut, link.output.edgeId, link.output.slotIndex);
+      const targetHatch = this.getHatchAt(link.input.key, inputSlots, hatchIn, link.input.edgeId, link.input.slotIndex);
+      if (!sourceHatch || !targetHatch) return;
 
-      [...pipesByKey.keys()].forEach((startKey) => {
-        if (visited.has(startKey) || !hasPipeOnTile(pipesByKey.get(startKey), pipeItem)) return;
-        const component = collectPipeComponent(startKey, pipesByKey, pipeItem, visited);
-        const outputs = this.collectPipePorts(component, placementByKey, slotsByKey, pipesByKey, pipeItem, hatchOut);
-        const inputs = this.collectPipePorts(component, placementByKey, slotsByKey, pipesByKey, pipeItem, hatchIn);
-        const inputRemaining = new Map(inputs.map((input) => [input.id, pipe.rate]));
+      const content = this.contentForOutputPort(outputState, sourceHatch, pipe.medium, targetHatch.filter);
+      if (!content) return;
+      if (!this.canInternalAcceptContent(inputState, pipe.medium, content)) {
+        inputState.status = `${MACHINES[inputPlacement.machineId].name} can only hold ${STORAGE_CONTENT_TYPES} different ${pipe.medium === 'fluid' ? 'fluids' : 'items'}.`;
+        return;
+      }
 
-        outputs.forEach((output) => {
-          let outputRemaining = pipe.rate;
-          output.hatches.forEach((sourceHatch) => {
-            const content = sourceHatch.content;
-            if (outputRemaining <= 0 || !content || sourceHatch.stored <= 0) return;
+      const amount = Math.min(
+        pipe.rate,
+        this.availableContentForPort(outputState, sourceHatch, pipe.medium, content),
+        this.fillableContentForPort(inputState, targetHatch, pipe.medium, content),
+      );
+      if (amount <= 0) return;
 
-            inputs.forEach((input) => {
-              if (outputRemaining <= 0) return;
-              let remainingInput = inputRemaining.get(input.id) ?? 0;
-              if (remainingInput <= 0) return;
-              if (!this.canMachineAcceptHatchContent(input.key, input.slots, input.placement.machineId, input.hatchType, content)) {
-                input.state.status = `${MACHINES[input.placement.machineId].name} can only hold ${STORAGE_CONTENT_TYPES} different ${input.placement.machineId === 'storage_tank' ? 'fluids' : 'items'}.`;
-                return;
-              }
-
-              for (const targetHatch of input.hatches) {
-                if (outputRemaining <= 0) break;
-                const amount = Math.min(outputRemaining, remainingInput, sourceHatch.stored, hatchFillableAmount(targetHatch, content));
-                if (amount <= 0) continue;
-
-                sourceHatch.stored -= amount;
-                targetHatch.stored += amount;
-                targetHatch.content = content;
-                if (sourceHatch.stored <= 0) sourceHatch.content = null;
-                outputRemaining -= amount;
-                remainingInput = Math.max(0, remainingInput - amount);
-                inputRemaining.set(input.id, remainingInput);
-                output.state.active = true;
-                input.state.status = `Received ${amount} ${content}.`;
-                pipeFlows.push({ pipeItem, medium: pipe.medium, content, amount, fromKey: output.key, toKey: input.key });
-                events.push(`Moved ${amount} ${content} through ${pipeItem}.`);
-              }
-            });
-          });
-        });
-      });
+      const drained = this.drainContentPort(outputState, sourceHatch, pipe.medium, content, amount);
+      const stored = this.fillContentPort(inputState, targetHatch, pipe.medium, content, drained);
+      if (stored <= 0) return;
+      outputState.active = true;
+      inputState.status = `Received ${stored} ${content}.`;
+      pipeFlows.push({ pipeItem: link.pipeItem, medium: pipe.medium, content, amount: stored, fromKey: link.output.key, toKey: link.input.key });
+      events.push(`Moved ${stored} ${content} through ${link.pipeItem}.`);
     });
-  }
-
-  private collectPipePorts(component: Set<string>, placementByKey: Map<string, MachinePlacement>, slotsByKey: Map<string, SlotGrid>, pipesByKey: Map<string, PipeGrid>, pipeItem: string, hatchType: HatchTypeId): PipePort[] {
-    const ports: PipePort[] = [];
-    component.forEach((key) => {
-      const placement = placementByKey.get(key);
-      if (!placement) return;
-      const slots = slotsByKey.get(key);
-      const state = this.ensureMachineState(placement, slots);
-
-      EDGES.forEach((edge) => {
-        if (!hasEdgeHatch(slots, edge.id, hatchType)) return;
-        if (!isPipePortConnected(pipesByKey, key, edge.id, pipeItem)) return;
-        const hatches = this.getHatches(key, slots, hatchType, edge.id);
-        if (hatches.length === 0) return;
-        ports.push({ id: `${key}:${edge.id}:${hatchType}:${pipeItem}`, key, edgeId: edge.id, hatchType, placement, slots, state, hatches, pipeItem });
-      });
-    });
-    return ports;
   }
 
   private syncMachineStates(placements: MachinePlacement[], slotsByKey: Map<string, SlotGrid>): void {
@@ -881,15 +816,19 @@ export class FactorySimulation {
     const key = hexKey(placement);
     const existing = this.machineStates.get(key);
     if (existing) {
+      existing.machineId = placement.machineId;
       this.syncHatchStates(existing, slots);
       return existing;
     }
 
     const state: MachineRuntimeState = {
+      machineId: placement.machineId,
       workSeconds: 0,
       active: false,
       status: 'Idle',
       hatches: {},
+      internalBuffer: {},
+      internalEnergy: 0,
     };
     this.syncHatchStates(state, slots);
     this.machineStates.set(key, state);
@@ -897,14 +836,19 @@ export class FactorySimulation {
   }
 
   private snapshotMachineState(state: MachineRuntimeState): MachineStateSnapshot {
-    const energyHatches = Object.values(state.hatches).filter((hatch) => isEnergyHatch(hatch.typeId));
+    const energyHatches = state.machineId === 'battery_buffer' ? [] : Object.values(state.hatches).filter((hatch) => isEnergyHatch(hatch.typeId));
+    const internalContents = Object.entries(state.internalBuffer).filter(([, amount]) => amount > 0).sort(([a], [b]) => a.localeCompare(b));
+    const internalStored = internalContents.reduce((total, [, amount]) => total + amount, 0) + state.internalEnergy;
     return {
       energyStored: energyHatches.reduce((total, hatch) => total + hatch.stored, 0),
       energyCapacity: energyHatches.reduce((total, hatch) => total + hatch.capacity, 0),
+      internalStored,
+      internalCapacity: internalCapacityForState(state),
+      internalContents: state.internalEnergy > 0 ? [['EU', state.internalEnergy], ...internalContents] : internalContents,
       workSeconds: state.workSeconds,
       active: state.active,
       status: state.status,
-      hatches: sortHatches(Object.values(state.hatches)).map((hatch) => ({ ...hatch })),
+      hatches: sortHatches(Object.values(state.hatches)).map((hatch) => portSnapshotForState(state, hatch)),
     };
   }
 
@@ -934,6 +878,100 @@ export class FactorySimulation {
     if (slots) this.syncHatchStates(state, slots);
 
     return sortHatches(Object.values(state.hatches).filter((hatch) => hatch.typeId === hatchType && (!edgeId || hatch.edgeId === edgeId)));
+  }
+
+  private getHatchAt(machineKey: string, slots: SlotGrid | undefined, hatchType: HatchTypeId, edgeId: EdgeId, slotIndex: number): HatchRuntimeState | null {
+    const state = this.machineStates.get(machineKey);
+    if (!state) return null;
+    if (slots) this.syncHatchStates(state, slots);
+    const hatch = state.hatches[hatchId(edgeId, slotIndex)];
+    return hatch?.typeId === hatchType ? hatch : null;
+  }
+
+  private contentForOutputPort(state: MachineRuntimeState, hatch: HatchRuntimeState, medium: 'item' | 'fluid', targetFilter: string): string | null {
+    if (usesInternalContentBuffer(state, medium)) {
+      return Object.entries(state.internalBuffer)
+        .filter(([content, amount]) => amount > 0 && (!hatch.filter || hatch.filter === content) && (!targetFilter || targetFilter === content))
+        .sort(([a], [b]) => a.localeCompare(b))[0]?.[0] ?? null;
+    }
+    if (!hatch.content || hatch.stored <= 0) return null;
+    if (targetFilter && targetFilter !== hatch.content) return null;
+    return hatch.content;
+  }
+
+  private availableContentForPort(state: MachineRuntimeState, hatch: HatchRuntimeState, medium: 'item' | 'fluid', content: string): number {
+    if (usesInternalContentBuffer(state, medium)) return state.internalBuffer[content] ?? 0;
+    return hatch.content === content ? hatch.stored : 0;
+  }
+
+  private fillableContentForPort(state: MachineRuntimeState, hatch: HatchRuntimeState, medium: 'item' | 'fluid', content: string): number {
+    if (usesInternalContentBuffer(state, medium)) return internalContentFillableAmount(state, medium, content);
+    return hatchFillableAmount(hatch, content);
+  }
+
+  private drainContentPort(state: MachineRuntimeState, hatch: HatchRuntimeState, medium: 'item' | 'fluid', content: string, amount: number): number {
+    if (usesInternalContentBuffer(state, medium)) {
+      const taken = Math.min(amount, state.internalBuffer[content] ?? 0);
+      state.internalBuffer[content] = Math.max(0, (state.internalBuffer[content] ?? 0) - taken);
+      if (state.internalBuffer[content] <= 0) delete state.internalBuffer[content];
+      return taken;
+    }
+    const taken = Math.min(amount, hatch.content === content ? hatch.stored : 0);
+    hatch.stored -= taken;
+    if (hatch.stored <= 0) hatch.content = null;
+    return taken;
+  }
+
+  private fillContentPort(state: MachineRuntimeState, hatch: HatchRuntimeState, medium: 'item' | 'fluid', content: string, amount: number): number {
+    if (usesInternalContentBuffer(state, medium)) {
+      const stored = Math.min(amount, internalContentFillableAmount(state, medium, content));
+      if (stored <= 0) return 0;
+      state.internalBuffer[content] = (state.internalBuffer[content] ?? 0) + stored;
+      return stored;
+    }
+    const stored = Math.min(amount, hatchFillableAmount(hatch, content));
+    if (stored <= 0) return 0;
+    hatch.stored += stored;
+    hatch.content = content;
+    return stored;
+  }
+
+  private canInternalAcceptContent(state: MachineRuntimeState, medium: 'item' | 'fluid', content: string): boolean {
+    if (!usesInternalContentBuffer(state, medium)) return true;
+    const types = Object.entries(state.internalBuffer).filter(([, amount]) => amount > 0).map(([item]) => item);
+    return types.includes(content) || types.length < STORAGE_CONTENT_TYPES;
+  }
+
+  private availableEnergyForPort(state: MachineRuntimeState, hatch: HatchRuntimeState): number {
+    if (state.machineId === 'battery_buffer') return state.internalEnergy;
+    return hatch.stored;
+  }
+
+  private fillableEnergyForPort(state: MachineRuntimeState, hatch: HatchRuntimeState): number {
+    if (state.machineId === 'battery_buffer') return Math.max(0, BATTERY_BUFFER_CAPACITY - state.internalEnergy);
+    return hatchFillableAmount(hatch, undefined);
+  }
+
+  private drainEnergyPort(state: MachineRuntimeState, hatch: HatchRuntimeState, amount: number): number {
+    if (state.machineId === 'battery_buffer') {
+      const drained = Math.min(amount, state.internalEnergy);
+      state.internalEnergy -= drained;
+      return drained;
+    }
+    const drained = Math.min(amount, hatch.stored);
+    hatch.stored -= drained;
+    return drained;
+  }
+
+  private fillEnergyPort(state: MachineRuntimeState, hatch: HatchRuntimeState, amount: number): number {
+    if (state.machineId === 'battery_buffer') {
+      const stored = Math.min(amount, Math.max(0, BATTERY_BUFFER_CAPACITY - state.internalEnergy));
+      state.internalEnergy += stored;
+      return stored;
+    }
+    const stored = Math.min(amount, hatchFillableAmount(hatch, undefined));
+    hatch.stored += stored;
+    return stored;
   }
 
   private getStoredAmount(machineKey: string, slots: SlotGrid | undefined, hatchType: HatchTypeId, edgeId?: EdgeId): number {
@@ -1002,44 +1040,53 @@ export class FactorySimulation {
     this.powerCapacity = capacity;
   }
 
-  private computePowerGrids(placements: MachinePlacement[], slotsByKey: Map<string, SlotGrid>, cablesByKey: Map<string, CableGrid>): PowerGridSnapshot[] {
+  private computePowerGrids(placements: MachinePlacement[], slotsByKey: Map<string, SlotGrid>, energyLinks: EnergyLink[]): PowerGridSnapshot[] {
     const placementByKey = new Map(placements.map((placement) => [hexKey(placement), placement]));
     const gridHatches = new Set<string>();
+    const gridBatteries = new Set<string>();
     const grids: PowerGridSnapshot[] = [];
     const visited = new Set<string>();
 
-    [...cablesByKey.keys()].forEach((startKey) => {
-      if (visited.has(startKey) || !hasAnyCable(cablesByKey.get(startKey))) return;
-      const component = collectCableComponent(startKey, cablesByKey, visited);
+    const adjacency = new Map<string, Set<string>>();
+    energyLinks.forEach((link) => {
+      const outputLinks = adjacency.get(link.output.key) ?? new Set<string>();
+      const inputLinks = adjacency.get(link.input.key) ?? new Set<string>();
+      outputLinks.add(link.input.key);
+      inputLinks.add(link.output.key);
+      adjacency.set(link.output.key, outputLinks);
+      adjacency.set(link.input.key, inputLinks);
+    });
+
+    [...adjacency.keys()].forEach((startKey) => {
+      if (visited.has(startKey)) return;
+      const component = collectMachineComponent(startKey, adjacency, visited);
       const machineKeys = new Set<string>();
-      const cableSegments = new Set<string>();
       let stored = 0;
       let capacity = 0;
 
-      component.forEach((key) => {
-        EDGES.forEach((edge) => {
-          if (!cablesByKey.get(key)?.[edge.id]) return;
-          const nextKey = neighborKey(key, edge.id);
-          if (nextKey) cableSegments.add(connectionSegmentKey(key, nextKey));
-        });
-
-        const placement = placementByKey.get(key);
-        if (!placement) return;
-        const slots = slotsByKey.get(key);
-        const state = this.ensureMachineState(placement, slots);
-        EDGES.forEach((edge) => {
-          if (!isCablePortConnected(cablesByKey, key, edge.id)) return;
-          Object.values(state.hatches).forEach((hatch) => {
-            if (!isEnergyHatch(hatch.typeId) || hatch.edgeId !== edge.id) return;
-            stored += hatch.stored;
-            capacity += hatch.capacity;
-            machineKeys.add(key);
-            gridHatches.add(`${key}:${hatch.id}`);
-          });
+      energyLinks.filter((link) => component.has(link.output.key) || component.has(link.input.key)).forEach((link) => {
+        [link.output, link.input].forEach((endpoint) => {
+          const placement = placementByKey.get(endpoint.key);
+          if (!placement) return;
+          const slots = slotsByKey.get(endpoint.key);
+          const state = this.ensureMachineState(placement, slots);
+          machineKeys.add(endpoint.key);
+          if (state.machineId === 'battery_buffer') {
+            if (gridBatteries.has(endpoint.key)) return;
+            stored += state.internalEnergy;
+            capacity += BATTERY_BUFFER_CAPACITY;
+            gridBatteries.add(endpoint.key);
+            return;
+          }
+          const hatch = this.getHatchAt(endpoint.key, slots, endpoint === link.output ? 'energy_out' : 'energy_in', endpoint.edgeId, endpoint.slotIndex);
+          if (!hatch || gridHatches.has(`${endpoint.key}:${hatch.id}`)) return;
+          stored += hatch.stored;
+          capacity += hatch.capacity;
+          gridHatches.add(`${endpoint.key}:${hatch.id}`);
         });
       });
 
-      if (capacity <= 0 && cableSegments.size <= 0) return;
+      if (capacity <= 0 && energyLinks.length <= 0) return;
       const index = grids.length + 1;
       grids.push({
         id: `grid:${index}`,
@@ -1048,13 +1095,26 @@ export class FactorySimulation {
         stored,
         capacity,
         machineCount: machineKeys.size,
-        cableSegments: cableSegments.size,
+        cableSegments: energyLinks.filter((link) => component.has(link.output.key) || component.has(link.input.key)).length,
       });
     });
 
     placements.forEach((placement) => {
       const key = hexKey(placement);
       const state = this.ensureMachineState(placement, slotsByKey.get(key));
+      if (state.machineId === 'battery_buffer') {
+        if (gridBatteries.has(key)) return;
+        grids.push({
+          id: `local:${key}`,
+          label: `Local ${MACHINES[placement.machineId].name}`,
+          keys: [key],
+          stored: state.internalEnergy,
+          capacity: BATTERY_BUFFER_CAPACITY,
+          machineCount: 1,
+          cableSegments: 0,
+        });
+        return;
+      }
       const localHatches = Object.values(state.hatches).filter((hatch) => isEnergyHatch(hatch.typeId) && !gridHatches.has(`${key}:${hatch.id}`));
       if (localHatches.length === 0) return;
       grids.push({
@@ -1169,108 +1229,50 @@ function hasHatch(slots: SlotGrid | undefined, hatchType: HatchTypeId): boolean 
   return Object.values(slots).some((edgeSlots) => edgeSlots.includes(hatchType));
 }
 
-function hasEdgeHatch(slots: SlotGrid | undefined, edgeId: EdgeId, hatchType: HatchTypeId): boolean {
-  return slots?.[edgeId]?.includes(hatchType) ?? false;
+function usesInternalContentBuffer(state: MachineRuntimeState, medium: 'item' | 'fluid'): boolean {
+  return (medium === 'item' && state.machineId === 'storage') || (medium === 'fluid' && state.machineId === 'storage_tank');
 }
 
-function hasAnyCable(cables: CableGrid | undefined): boolean {
-  return Boolean(cables && EDGES.some((edge) => cables[edge.id]));
+function internalContentFillableAmount(state: MachineRuntimeState, medium: 'item' | 'fluid', content: string): number {
+  if (!usesInternalContentBuffer(state, medium)) return 0;
+  const entries = Object.entries(state.internalBuffer).filter(([, amount]) => amount > 0);
+  if (!entries.some(([item]) => item === content) && entries.length >= STORAGE_CONTENT_TYPES) return 0;
+  const capacity = medium === 'fluid' ? STORAGE_FLUID_CAPACITY : STORAGE_ITEM_CAPACITY;
+  const stored = entries.reduce((total, [, amount]) => total + amount, 0);
+  return Math.max(0, capacity - stored);
 }
 
-function collectCableComponent(startKey: string, cablesByKey: Map<string, CableGrid>, visited: Set<string>): Set<string> {
+function internalCapacityForState(state: MachineRuntimeState): number {
+  if (state.machineId === 'storage') return STORAGE_ITEM_CAPACITY;
+  if (state.machineId === 'storage_tank') return STORAGE_FLUID_CAPACITY;
+  if (state.machineId === 'battery_buffer') return BATTERY_BUFFER_CAPACITY;
+  return 0;
+}
+
+function portSnapshotForState(state: MachineRuntimeState, hatch: HatchRuntimeState): HatchStateSnapshot {
+  if ((state.machineId === 'storage' && (hatch.typeId === 'item_in' || hatch.typeId === 'item_out'))
+    || (state.machineId === 'storage_tank' && (hatch.typeId === 'fluid_in' || hatch.typeId === 'fluid_out'))
+    || (state.machineId === 'battery_buffer' && isEnergyHatch(hatch.typeId))) {
+    return { ...hatch, stored: 0, capacity: 0, content: null };
+  }
+  return { ...hatch };
+}
+
+function collectMachineComponent(startKey: string, adjacency: Map<string, Set<string>>, visited: Set<string>): Set<string> {
   const component = new Set<string>();
   const queue = [startKey];
   visited.add(startKey);
-
   while (queue.length > 0) {
     const key = queue.shift();
     if (!key) break;
     component.add(key);
-
-    EDGES.forEach((edge) => {
-      const nextKey = neighborKey(key, edge.id);
-      if (!nextKey || visited.has(nextKey)) return;
-      if (!isCableEdgeConnected(cablesByKey, key, nextKey, edge.id)) return;
+    adjacency.get(key)?.forEach((nextKey) => {
+      if (visited.has(nextKey)) return;
       visited.add(nextKey);
       queue.push(nextKey);
     });
   }
-
   return component;
-}
-
-function isCablePortConnected(cablesByKey: Map<string, CableGrid>, key: string, edgeId: EdgeId): boolean {
-  const nextKey = neighborKey(key, edgeId);
-  if (!nextKey) return Boolean(cablesByKey.get(key)?.[edgeId]);
-  return isCableEdgeConnected(cablesByKey, key, nextKey, edgeId);
-}
-
-function isCableEdgeConnected(cablesByKey: Map<string, CableGrid>, sourceKey: string, targetKey: string, sourceEdge: EdgeId): boolean {
-  const targetEdge = OPPOSITE_EDGE[sourceEdge];
-  return Boolean(cablesByKey.get(sourceKey)?.[sourceEdge] || cablesByKey.get(targetKey)?.[targetEdge]);
-}
-
-function collectPipeItems(pipesByKey: Map<string, PipeGrid>): string[] {
-  const items = new Set<string>();
-  pipesByKey.forEach((pipes) => {
-    EDGES.forEach((edge) => pipes[edge.id].forEach((pipeItem) => items.add(pipeItem)));
-  });
-  return [...items];
-}
-
-function hasPipeOnTile(pipes: PipeGrid | undefined, pipeItem: string): boolean {
-  return Boolean(pipes && EDGES.some((edge) => pipes[edge.id].includes(pipeItem)));
-}
-
-function collectPipeComponent(startKey: string, pipesByKey: Map<string, PipeGrid>, pipeItem: string, visited: Set<string>): Set<string> {
-  const component = new Set<string>();
-  const queue = [startKey];
-  visited.add(startKey);
-
-  while (queue.length > 0) {
-    const key = queue.shift();
-    if (!key) break;
-    component.add(key);
-
-    EDGES.forEach((edge) => {
-      const nextKey = neighborKey(key, edge.id);
-      if (!nextKey || visited.has(nextKey)) return;
-      if (!isPipeEdgeConnected(pipesByKey, key, nextKey, edge.id, pipeItem)) return;
-      visited.add(nextKey);
-      queue.push(nextKey);
-    });
-  }
-
-  return component;
-}
-
-function isPipePortConnected(pipesByKey: Map<string, PipeGrid>, key: string, edgeId: EdgeId, pipeItem: string): boolean {
-  const nextKey = neighborKey(key, edgeId);
-  if (!nextKey) return Boolean(pipesByKey.get(key)?.[edgeId]?.includes(pipeItem));
-  return isPipeEdgeConnected(pipesByKey, key, nextKey, edgeId, pipeItem);
-}
-
-function isPipeEdgeConnected(pipesByKey: Map<string, PipeGrid>, sourceKey: string, targetKey: string, sourceEdge: EdgeId, pipeItem: string): boolean {
-  const targetEdge = OPPOSITE_EDGE[sourceEdge];
-  return Boolean(pipesByKey.get(sourceKey)?.[sourceEdge]?.includes(pipeItem) || pipesByKey.get(targetKey)?.[targetEdge]?.includes(pipeItem));
-}
-
-function connectionSegmentKey(firstKey: string, secondKey: string): string {
-  return [firstKey, secondKey].sort().join('|');
-}
-
-function neighborKey(key: string, edgeId: EdgeId): string | null {
-  const coord = parseHexKey(key);
-  if (!coord) return null;
-  const direction = EDGE_DIRECTIONS[edgeId];
-  const nextKey = `${coord.q + direction.q},${coord.r + direction.r}`;
-  return MAP_TILE_BY_KEY.has(nextKey) ? nextKey : null;
-}
-
-function parseHexKey(key: string): { q: number; r: number } | null {
-  const [q, r] = key.split(',').map(Number);
-  if (!Number.isFinite(q) || !Number.isFinite(r)) return null;
-  return { q, r };
 }
 
 function pumpFluidForPlacement(placement: MachinePlacement): string | null {

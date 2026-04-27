@@ -10,8 +10,6 @@ export type DepositId = 'iron' | 'coal' | 'gold' | 'copper' | 'nickel' | 'tin' |
 export type EdgeId = 'N' | 'NE' | 'SE' | 'S' | 'SW' | 'NW';
 export type HatchTypeId = 'item_in' | 'item_out' | 'fluid_in' | 'fluid_out' | 'me_link' | 'me_pattern' | 'energy_in' | 'energy_out' | 'parallel' | 'upgrade' | 'empty';
 export type MachineId = 'manual_generator' | 'smelter' | 'macerator' | 'assembler' | 'centrifuge' | 'distiller' | 'solidifier' | 'reactor' | 'bender' | 'rolling' | 'orewasher' | 'drill' | 'excavator' | 'pump' | 'controller' | 'netctrl' | 'netcap' | 'storage' | 'storage_tank' | 'battery_buffer' | 'turbine';
-export type CableGrid = Record<EdgeId, boolean>;
-export type PipeGrid = Record<EdgeId, string[]>;
 
 export interface HatchTypeDef {
   id: HatchTypeId;
@@ -66,6 +64,21 @@ export interface MachineDef {
 
 export interface MachinePlacement extends AxialCoord {
   machineId: MachineId;
+}
+
+export interface HatchLinkEndpoint {
+  key: string;
+  edgeId: EdgeId;
+  slotIndex: number;
+}
+
+export interface EnergyLink {
+  output: HatchLinkEndpoint;
+  input: HatchLinkEndpoint;
+}
+
+export interface PipeLink extends EnergyLink {
+  pipeItem: string;
 }
 
 export type SlotGrid = Record<EdgeId, HatchTypeId[]>;
@@ -347,24 +360,6 @@ export const EDGES: { id: EdgeId; label: string; angle: number }[] = [
   { id: 'NW', label: 'Northwest', angle: 300 },
 ];
 
-export const EDGE_DIRECTIONS: Record<EdgeId, AxialCoord> = {
-  N: { q: 0, r: -1 },
-  NE: { q: 1, r: -1 },
-  SE: { q: 1, r: 0 },
-  S: { q: 0, r: 1 },
-  SW: { q: -1, r: 1 },
-  NW: { q: -1, r: 0 },
-};
-
-export const OPPOSITE_EDGE: Record<EdgeId, EdgeId> = {
-  N: 'S',
-  NE: 'SW',
-  SE: 'NW',
-  S: 'N',
-  SW: 'NE',
-  NW: 'SE',
-};
-
 export const HATCH_ITEM_BY_TYPE: Partial<Record<HatchTypeId, string>> = {
   item_in: 'Bronze Item Input Hatch',
   item_out: 'Bronze Item Output Hatch',
@@ -545,28 +540,6 @@ function fixedSideSlots(input: HatchTypeId, output: HatchTypeId): SlotGrid {
     S: [input, output],
     SW: [input, output],
     NW: [input, output],
-  };
-}
-
-export function createEmptyCables(): CableGrid {
-  return {
-    N: false,
-    NE: false,
-    SE: false,
-    S: false,
-    SW: false,
-    NW: false,
-  };
-}
-
-export function createEmptyPipes(): PipeGrid {
-  return {
-    N: [],
-    NE: [],
-    SE: [],
-    S: [],
-    SW: [],
-    NW: [],
   };
 }
 
