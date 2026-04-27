@@ -15,6 +15,7 @@ import {
   type MachinePlacement,
   type MapTile,
   type SlotGrid,
+  type TerrainId,
 } from '../data';
 import { FactorySimulation } from '../systems/factory';
 import { hexKey, hexToPixel, isoProject } from '../hex';
@@ -39,6 +40,7 @@ export class GameScene extends Phaser.Scene {
   private pointerDownAt: Phaser.Math.Vector2 | null = null;
   private cameraScrollAt: Phaser.Math.Vector2 | null = null;
   private renderQueued = false;
+  private readonly terrainTextureById = new Map<TerrainId, string>();
 
   constructor() {
     super('GameScene');
@@ -62,6 +64,7 @@ export class GameScene extends Phaser.Scene {
     });
 
     this.input.mouse?.disableContextMenu();
+    this.createTerrainTextures();
     this.setupCameraControls();
     this.setCameraBounds();
     this.centerCamera(false);
@@ -86,13 +89,18 @@ export class GameScene extends Phaser.Scene {
     const placementByKey = new Map(this.placements.map((placement) => [hexKey(placement), placement]));
     const sortedTiles = [...positionedTiles].sort((a, b) => a.y - b.y || a.r - b.r);
 
-    const ground = this.add.graphics();
+    const ground = this.add.container(0, 0);
     sortedTiles.forEach((tile) => {
-      drawHexTile(ground, tile.x, tile.y, TERRAINS[tile.terrain]);
+      const textureKey = this.terrainTextureById.get(tile.terrain);
+      if (!textureKey) return;
+      ground.add(this.add.image(tile.x, tile.y, textureKey));
     });
-    const selectedTile = sortedTiles.find((tile) => hexKey(tile) === this.selectedKey);
-    if (selectedTile) drawHexSelection(ground, selectedTile.x, selectedTile.y);
     this.worldLayer.add(ground);
+
+    const selection = this.add.graphics();
+    const selectedTile = sortedTiles.find((tile) => hexKey(tile) === this.selectedKey);
+    if (selectedTile) drawHexSelection(selection, selectedTile.x, selectedTile.y);
+    this.worldLayer.add(selection);
 
     const deposits = this.add.graphics();
     sortedTiles.forEach((tile) => {
@@ -247,6 +255,22 @@ export class GameScene extends Phaser.Scene {
     return Math.abs(pointer.x - this.pointerDownAt.x) + Math.abs(pointer.y - this.pointerDownAt.y) > 8;
   }
 
+  private createTerrainTextures(): void {
+    Object.values(TERRAINS).forEach((terrain) => {
+      const textureKey = `terrain-${terrain.id}`;
+      this.terrainTextureById.set(terrain.id, textureKey);
+      if (this.textures.exists(textureKey)) return;
+
+      const margin = 12;
+      const width = WORLD_HEX_SIZE * 2 + margin * 2;
+      const height = WORLD_HEX_SIZE * 2 * WORLD_TILT + margin * 2;
+      const graphics = this.add.graphics();
+      drawHexTile(graphics, width / 2, height / 2, terrain);
+      graphics.generateTexture(textureKey, width, height);
+      graphics.destroy();
+    });
+  }
+
   private handleWorldPointerUp(pointer: Phaser.Input.Pointer): void {
     if (this.hudPage !== 'world') return;
 
@@ -316,12 +340,16 @@ export class GameScene extends Phaser.Scene {
   private getPositionedTiles(): PositionedTile[] {
     const camera = this.cameras.main;
     const view = camera.worldView;
-    const pad = 900 / Math.max(0.65, camera.zoom);
+    const pad = 420 / Math.max(0.65, camera.zoom);
+    const left = view.left - pad;
+    const right = view.right + pad;
+    const top = view.top - pad;
+    const bottom = view.bottom + pad;
     const corners = [
-      { x: view.left - pad, y: view.top - pad },
-      { x: view.right + pad, y: view.top - pad },
-      { x: view.left - pad, y: view.bottom + pad },
-      { x: view.right + pad, y: view.bottom + pad },
+      { x: left, y: top },
+      { x: right, y: top },
+      { x: left, y: bottom },
+      { x: right, y: bottom },
     ].map((point) => this.worldToAxial(point.x, point.y));
     const minQ = Math.max(WORLD.minQ, Math.floor(Math.min(...corners.map((point) => point.q))) - 4);
     const maxQ = Math.min(WORLD.maxQ, Math.ceil(Math.max(...corners.map((point) => point.q))) + 4);
@@ -332,7 +360,11 @@ export class GameScene extends Phaser.Scene {
     for (let q = minQ; q <= maxQ; q += 1) {
       for (let r = minR; r <= maxR; r += 1) {
         const tile = MAP_TILE_BY_KEY.get(`${q},${r}`);
-        if (tile) tiles.push(this.positionTile(tile));
+        if (!tile) continue;
+        const positioned = this.positionTile(tile);
+        if (positioned.x < left - WORLD_HEX_SIZE || positioned.x > right + WORLD_HEX_SIZE) continue;
+        if (positioned.y < top - WORLD_HEX_SIZE || positioned.y > bottom + WORLD_HEX_SIZE) continue;
+        tiles.push(positioned);
       }
     }
 
