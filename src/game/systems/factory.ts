@@ -263,6 +263,22 @@ export class FactorySimulation {
     return hatch.filter ? `Set ${hatch.id} filter to ${hatch.filter}.` : `Cleared ${hatch.id} filter.`;
   }
 
+  moveHatchState(machineKey: string, fromEdgeId: EdgeId, fromSlotIndex: number, toEdgeId: EdgeId, toSlotIndex: number): void {
+    const state = this.machineStates.get(machineKey);
+    if (!state) return;
+
+    const fromId = hatchId(fromEdgeId, fromSlotIndex);
+    const toId = hatchId(toEdgeId, toSlotIndex);
+    const from = state.hatches[fromId];
+    const to = state.hatches[toId];
+
+    if (from) state.hatches[toId] = { ...from, id: toId, edgeId: toEdgeId, slotIndex: toSlotIndex };
+    else delete state.hatches[toId];
+
+    if (to) state.hatches[fromId] = { ...to, id: fromId, edgeId: fromEdgeId, slotIndex: fromSlotIndex };
+    else delete state.hatches[fromId];
+  }
+
   getMachineState(placement: MachinePlacement, slots: SlotGrid | undefined): MachineStateSnapshot {
     return this.snapshotMachineState(this.ensureMachineState(placement, slots));
   }

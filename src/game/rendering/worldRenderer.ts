@@ -458,15 +458,53 @@ function drawHatchRing(graphics: Phaser.GameObjects.Graphics, x: number, y: numb
     [-1, 0, 1].forEach((offset, slotIndex) => {
       const angle = (Math.PI / 180) * (edge.angle + offset * 18);
       const typeId = slots[edge.id]?.[slotIndex] ?? 'empty';
-      const hatch = HATCH_TYPES[typeId];
       const chipX = x + Math.sin(angle) * ring;
       const chipY = y - 18 - Math.cos(angle) * ring * WORLD_TILT;
-      graphics.fillStyle(hatch.color, typeId === 'empty' ? 0.55 : 0.95);
-      graphics.lineStyle(typeId === 'empty' ? 1 : 1.4, typeId === 'empty' ? 0xd7cab0 : 0xffffff, typeId === 'empty' ? 0.45 : 0.72);
-      graphics.fillRoundedRect(chipX - 5, chipY - 5, 10, 10, 3);
-      graphics.strokeRoundedRect(chipX - 5, chipY - 5, 10, 10, 3);
+      drawHatchSocket(graphics, chipX, chipY, typeId, 12, typeId === 'empty' ? 0.5 : 0.95);
     });
   });
+}
+
+function drawHatchSocket(graphics: Phaser.GameObjects.Graphics, x: number, y: number, typeId: keyof typeof HATCH_TYPES, size: number, alpha: number): void {
+  const hatch = HATCH_TYPES[typeId];
+  if (typeId === 'empty') {
+    graphics.fillStyle(hatch.color, alpha);
+    graphics.lineStyle(1, 0xd7cab0, 0.45);
+    graphics.fillRoundedRect(x - size / 2, y - size / 2, size, size, 3);
+    graphics.strokeRoundedRect(x - size / 2, y - size / 2, size, size, 3);
+    return;
+  }
+
+  const accent = hatchDirectionColor(typeId);
+  graphics.fillStyle(0x6d7483, alpha);
+  graphics.fillRoundedRect(x - size / 2, y - size / 2, size, size, 2);
+  graphics.fillStyle(0xb8bfcc, alpha);
+  graphics.fillRoundedRect(x - size * 0.36, y - size * 0.36, size * 0.72, size * 0.72, 1.5);
+  graphics.fillStyle(0x2d3032, 0.95);
+  graphics.fillRoundedRect(x - size * 0.2, y - size * 0.2, size * 0.4, size * 0.4, 1);
+  graphics.fillStyle(accent, alpha);
+
+  if (hatch.direction === 'in') {
+    fillPolygon(graphics, [{ x, y: y - size * 0.26 }, { x: x - 2, y: y - size * 0.44 }, { x: x + 2, y: y - size * 0.44 }], accent, alpha);
+    fillPolygon(graphics, [{ x, y: y + size * 0.26 }, { x: x - 2, y: y + size * 0.44 }, { x: x + 2, y: y + size * 0.44 }], accent, alpha);
+    fillPolygon(graphics, [{ x: x - size * 0.26, y }, { x: x - size * 0.44, y: y - 2 }, { x: x - size * 0.44, y: y + 2 }], accent, alpha);
+    fillPolygon(graphics, [{ x: x + size * 0.26, y }, { x: x + size * 0.44, y: y - 2 }, { x: x + size * 0.44, y: y + 2 }], accent, alpha);
+    return;
+  }
+
+  if (hatch.direction === 'out') {
+    fillPolygon(graphics, [{ x, y: y - size * 0.48 }, { x: x - 2, y: y - size * 0.3 }, { x: x + 2, y: y - size * 0.3 }], accent, alpha);
+    fillPolygon(graphics, [{ x, y: y + size * 0.48 }, { x: x - 2, y: y + size * 0.3 }, { x: x + 2, y: y + size * 0.3 }], accent, alpha);
+    fillPolygon(graphics, [{ x: x - size * 0.48, y }, { x: x - size * 0.3, y: y - 2 }, { x: x - size * 0.3, y: y + 2 }], accent, alpha);
+    fillPolygon(graphics, [{ x: x + size * 0.48, y }, { x: x + size * 0.3, y: y - 2 }, { x: x + size * 0.3, y: y + 2 }], accent, alpha);
+  }
+}
+
+function hatchDirectionColor(typeId: keyof typeof HATCH_TYPES): number {
+  const direction = HATCH_TYPES[typeId].direction;
+  if (direction === 'in') return 0x2468b8;
+  if (direction === 'out') return 0xf28c28;
+  return HATCH_TYPES[typeId].color;
 }
 
 function drawGear(graphics: Phaser.GameObjects.Graphics, x: number, y: number, radius: number, fill: number, hub: number): void {

@@ -785,6 +785,10 @@ button { font: inherit; }
 .slot-row b { color: var(--ink-3); }
 
 .slot-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
   padding: 4px 5px;
   border-radius: 999px;
   border: 0;
@@ -792,6 +796,24 @@ button { font: inherit; }
   color: #1f1a14;
   font-weight: 700;
   text-align: center;
+}
+
+.hatch-mini-icon {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  filter: drop-shadow(0 1px 0 rgba(255, 255, 255, 0.2));
+}
+
+.directional-hatch {
+  background: #d8deeb;
+  box-shadow: inset 0 -3px 0 rgba(44, 37, 29, 0.18), 0 1px 3px rgba(44, 37, 29, 0.16);
+}
+
+.slot-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 button.slot-chip {
@@ -808,7 +830,7 @@ button.slot-chip {
   box-shadow: 0 0 0 2px rgba(183, 133, 239, 0.2);
 }
 
-.slot-chip.removable span {
+.slot-chip.removable .remove-mark {
   color: #7b2d21;
 }
 

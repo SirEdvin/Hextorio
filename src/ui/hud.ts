@@ -60,7 +60,9 @@ interface HudCallbacks {
   startCraft(recipeId: string): void;
   cancelCraft(jobId: number): void;
   installHatch(edgeId: EdgeId, slotIndex: number, hatchType: HatchTypeId): void;
+  moveHatch(fromEdgeId: EdgeId, fromSlotIndex: number, toEdgeId: EdgeId, toSlotIndex: number): void;
   removeHatch(edgeId: EdgeId, slotIndex: number): void;
+  previewHatch(edgeId: EdgeId | null, slotIndex: number | null, hatchType: HatchTypeId | null): void;
   collectMachineBuffer(): void;
   setHatchFilter(hatchId: string, filter: string): void;
   setConnectionMode(mode: ConnectionMode): void;
@@ -81,6 +83,7 @@ export class HudController {
   private itemTooltip?: HTMLElement;
   private recipeSearch = '';
   private recipeCategory: ManualRecipeDef['category'] | 'All' = 'All';
+  private suppressHatchClick = false;
 
   constructor(
     private readonly root: HTMLElement,
@@ -141,6 +144,7 @@ export class HudController {
     });
     this.root.querySelectorAll<HTMLButtonElement>('[data-remove-hatch]').forEach((button) => {
       button.addEventListener('click', () => {
+        if (this.suppressHatchClick) return;
         const edge = button.dataset.edge;
         const slotIndex = Number(button.dataset.slotIndex ?? -1);
         if (isEdgeId(edge)) this.callbacks.removeHatch(edge, slotIndex);
@@ -282,23 +286,56 @@ export class HudController {
     document.body.appendChild(this.dragGhost);
     this.moveDragGhost(event.clientX, event.clientY);
 
+    const sourceEdge = source.dataset.hatchSourceEdge;
+    const sourceSlotIndex = Number(source.dataset.hatchSourceIndex ?? -1);
+    let moved = false;
+
     const handleMove = (moveEvent: PointerEvent) => {
+      moved = moved || Math.abs(moveEvent.clientX - event.clientX) + Math.abs(moveEvent.clientY - event.clientY) > 6;
       this.moveDragGhost(moveEvent.clientX, moveEvent.clientY);
+      if (moved) this.previewHatchDropTarget(moveEvent.clientX, moveEvent.clientY, hatchType);
     };
     const handleUp = (upEvent: PointerEvent) => {
       document.removeEventListener('pointermove', handleMove, true);
       document.removeEventListener('pointerup', handleUp, true);
       this.removeDragGhost();
+      this.callbacks.previewHatch(null, null, null);
+
+      if (!moved) return;
+      if (isEdgeId(sourceEdge)) {
+        this.suppressHatchClick = true;
+        window.setTimeout(() => { this.suppressHatchClick = false; }, 0);
+      }
 
       const dropTarget = document.elementFromPoint(upEvent.clientX, upEvent.clientY);
       const slot = dropTarget instanceof HTMLElement ? dropTarget.closest<HTMLElement>('[data-hatch-drop-edge]') : null;
       const edge = slot?.dataset.hatchDropEdge;
       const slotIndex = Number(slot?.dataset.hatchDropIndex ?? -1);
-      if (isEdgeId(edge)) this.callbacks.installHatch(edge, slotIndex, hatchType);
+      if (!isEdgeId(edge)) return;
+
+      if (isEdgeId(sourceEdge) && Number.isInteger(sourceSlotIndex)) {
+        this.callbacks.moveHatch(sourceEdge, sourceSlotIndex, edge, slotIndex);
+        return;
+      }
+
+      this.callbacks.installHatch(edge, slotIndex, hatchType);
     };
 
     document.addEventListener('pointermove', handleMove, true);
     document.addEventListener('pointerup', handleUp, true);
+  }
+
+  private previewHatchDropTarget(clientX: number, clientY: number, hatchType: HatchTypeId): void {
+    const dropTarget = document.elementFromPoint(clientX, clientY);
+    const slot = dropTarget instanceof HTMLElement ? dropTarget.closest<HTMLElement>('[data-hatch-drop-edge]') : null;
+    const edge = slot?.dataset.hatchDropEdge;
+    const slotIndex = Number(slot?.dataset.hatchDropIndex ?? -1);
+    if (isEdgeId(edge) && Number.isInteger(slotIndex)) {
+      this.callbacks.previewHatch(edge, slotIndex, hatchType);
+      return;
+    }
+
+    this.callbacks.previewHatch(null, null, null);
   }
 
   private moveDragGhost(clientX: number, clientY: number): void {
@@ -378,7 +415,7 @@ export class HudController {
         ${this.renderConnectionTools(state)}
         ${this.renderHatchInventory(state)}
         <div class="panel-title compact"><span>Inventory</span><em>${state.inventory.length} stacks</em></div>
-        <div class="inventory-grid">${this.renderInventory(state)}</div>
+        <div class="inventory-grid">${this.renderInventory(state, 12, false)}</div>
       </aside>
     `;
   }
@@ -407,7 +444,7 @@ export class HudController {
     return `
       <aside class="hud-panel storage-panel">
         <div class="panel-title"><span>Workshop</span><em>Manual cache</em></div>
-        <div class="inventory-grid expanded">${this.renderInventory(state, state.inventory.length)}</div>
+        <div class="inventory-grid expanded">${this.renderInventory(state, state.inventory.length, true)}</div>
       </aside>
     `;
   }
@@ -529,14 +566,15 @@ export class HudController {
     return `
       <div class="install-panel">
         <div class="panel-title compact"><span>Hatch Editing</span><em>Drag/drop</em></div>
-        <p class="hatch-edit-help">Drag a hatch item from the left inventory onto an empty socket. Click an installed hatch to remove it after its buffer is empty.</p>
+        <p class="hatch-edit-help">Drag a hatch item from the left inventory onto a socket. Drag installed hatches between sockets, or click one to remove it after its buffer is empty.</p>
         <p class="hatch-edit-help muted-compatible">Compatible: ${escapeHtml(compatible || 'none')}</p>
       </div>
     `;
   }
 
-  private renderInventory(state: HudState, limit = 12): string {
-    const entries = state.inventory.slice(0, limit);
+  private renderInventory(state: HudState, limit = 12, includeSeparatedItems = false): string {
+    const visibleItems = includeSeparatedItems ? state.inventory : state.inventory.filter(([item]) => !isSeparatedInventoryItem(item));
+    const entries = visibleItems.slice(0, limit);
     if (entries.length === 0) return '<p class="empty-note">Storage is empty.</p>';
     return this.renderInventoryEntries(entries, state.reservedInventory);
   }
@@ -639,11 +677,12 @@ export class HudController {
     return EDGES.map((edge) => {
       const chips = slots[edge.id].map((slot, slotIndex) => {
         const hatch = HATCH_TYPES[slot];
-        if (!editable) return `<span class="slot-chip ${slot === 'empty' ? 'empty' : ''}" style="--chip:${toCssColor(hatch.color)}">${escapeHtml(hatch.short)}</span>`;
+        const content = renderHatchSlotContent(slot);
+        if (!editable) return `<span class="slot-chip ${slot === 'empty' ? 'empty' : ''}" style="--chip:${toCssColor(hatch.color)}">${content}</span>`;
         if (slot === 'empty') {
           return `<button class="slot-chip empty drop-target" data-hatch-drop-edge="${edge.id}" data-hatch-drop-index="${slotIndex}" style="--chip:${toCssColor(hatch.color)}" type="button" title="Drop a hatch here">+</button>`;
         }
-        return `<button class="slot-chip removable" data-remove-hatch="${edge.id}:${slotIndex}" data-edge="${edge.id}" data-slot-index="${slotIndex}" style="--chip:${toCssColor(hatch.color)}" type="button" title="Remove ${escapeHtml(hatch.name)}">${escapeHtml(hatch.short)} <span>×</span></button>`;
+        return `<button class="slot-chip removable" data-hatch-drag="${slot}" data-hatch-source-edge="${edge.id}" data-hatch-source-index="${slotIndex}" data-hatch-drop-edge="${edge.id}" data-hatch-drop-index="${slotIndex}" data-remove-hatch="${edge.id}:${slotIndex}" data-edge="${edge.id}" data-slot-index="${slotIndex}" style="--chip:${toCssColor(hatch.color)}" type="button" title="Drag or remove ${escapeHtml(hatch.name)}">${content}<span class="remove-mark">×</span></button>`;
       }).join('');
 
       return `<div class="slot-row"><b>${edge.id}</b>${chips}</div>`;
@@ -701,7 +740,7 @@ function itemTooltipText(item: string, amount: number, reservedAmount: number): 
   }
 
   if (material.type === 'hatch') {
-    lines.push('Crafted machine-edge hatch. Install it from a selected machine inspector.');
+    lines.push('Crafted machine-edge hatch. Drag it onto a selected machine socket.');
     if (item.includes('Energy')) lines.push(`LV energy hatch: 32 EU/t (${32 * ENERGY_TICKS_PER_SECOND} EU/s).`);
   }
 
@@ -757,7 +796,8 @@ function renderMaterialIcon(material: MaterialDef): string {
   }
 
   if (material.type === 'hatch') {
-    return `<svg class="item-icon material hatch" viewBox="0 0 32 32" aria-hidden="true"><rect x="7" y="7" width="18" height="18" rx="4" fill="${color}"/><rect x="11" y="11" width="10" height="10" rx="2" fill="#2f3845" opacity="0.82"/><path d="M10 8h12M10 24h12" stroke="#fff" stroke-width="2" opacity="0.25"/></svg>`;
+    const typeId = HATCH_TYPE_BY_ITEM[material.name];
+    return renderHatchIcon(typeId ?? 'empty', true);
   }
 
   if (material.type === 'crystal' || material.type === 'component') {
@@ -821,6 +861,40 @@ function recipeSearchText(recipe: ManualRecipeDef): string {
     ...Object.keys(recipe.inputs),
     ...Object.keys(recipe.outputs),
   ].join(' ').toLowerCase();
+}
+
+function renderHatchSlotContent(typeId: HatchTypeId): string {
+  if (typeId === 'empty') return '+';
+  return `${renderHatchIcon(typeId, false)}<span class="slot-label">${escapeHtml(HATCH_TYPES[typeId].short)}</span>`;
+}
+
+function renderHatchIcon(typeId: HatchTypeId, large: boolean): string {
+  const direction = HATCH_TYPES[typeId].direction;
+  const color = hatchDirectionColor(typeId);
+  const className = large ? 'item-icon material hatch directional-hatch' : 'hatch-mini-icon';
+  const frame = typeId === 'empty' ? '#9a927f' : '#aeb6c6';
+  const inner = typeId === 'empty' ? '#5f5b50' : '#2d3032';
+
+  if (direction === 'in') {
+    return `<svg class="${className}" viewBox="0 0 32 32" aria-hidden="true"><rect x="5" y="5" width="22" height="22" rx="2" fill="#6d7483"/><rect x="8" y="8" width="18" height="18" rx="1.5" fill="${frame}"/><rect x="12" y="12" width="10" height="10" rx="1.5" fill="${inner}"/><path d="M16 6v5M16 26v-5M6 16h5M26 16h-5" stroke="${color}" stroke-width="3" stroke-linecap="square"/><path d="m13 9 3 3 3-3M13 23l3-3 3 3M9 13l3 3-3 3M23 13l-3 3 3 3" fill="${color}"/></svg>`;
+  }
+
+  if (direction === 'out') {
+    return `<svg class="${className}" viewBox="0 0 32 32" aria-hidden="true"><rect x="5" y="5" width="22" height="22" rx="2" fill="#6d7483"/><rect x="8" y="8" width="18" height="18" rx="1.5" fill="${frame}"/><rect x="12" y="12" width="10" height="10" rx="1.5" fill="${inner}"/><path d="M16 11V6M16 21v5M11 16H6M21 16h5" stroke="${color}" stroke-width="3" stroke-linecap="square"/><path d="m13 8 3-3 3 3M13 24l3 3 3-3M8 13l-3 3 3 3M24 13l3 3-3 3" fill="${color}"/></svg>`;
+  }
+
+  return `<svg class="${className}" viewBox="0 0 32 32" aria-hidden="true"><rect x="5" y="5" width="22" height="22" rx="2" fill="#6d7483"/><rect x="8" y="8" width="18" height="18" rx="1.5" fill="${frame}"/><rect x="12" y="12" width="10" height="10" rx="1.5" fill="${inner}"/><circle cx="16" cy="16" r="3" fill="${color}"/></svg>`;
+}
+
+function hatchDirectionColor(typeId: HatchTypeId): string {
+  const direction = HATCH_TYPES[typeId].direction;
+  if (direction === 'in') return '#2468b8';
+  if (direction === 'out') return '#f28c28';
+  return toCssColor(HATCH_TYPES[typeId].color);
+}
+
+function isSeparatedInventoryItem(item: string): boolean {
+  return Boolean(HATCH_TYPE_BY_ITEM[item] || item === LV_CABLE_ITEM || MATERIAL_BY_NAME[item]?.pipe);
 }
 
 function isRecipeCategoryFilter(value: string | undefined): value is ManualRecipeDef['category'] | 'All' {

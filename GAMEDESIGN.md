@@ -86,7 +86,8 @@ The active engine direction is Phaser 3. The game is fundamentally 2D/isometric 
 - Buildings do not have player-installed hatches by default.
 - No machine starts with installed hatches except special built-in-hatch buildings such as the mesh controller.
 - Player-installable hatches are crafted items and are tier-dependent.
-- Player-installable hatches are installed by dragging hatch items from the left inventory panel onto empty hatch sockets in the selected machine inspector.
+- Player-installable hatches are installed by dragging hatch items from the left hatch inventory section onto hatch sockets in the selected machine inspector.
+- Player-installed hatches can be rearranged by dragging them between machine inspector sockets; filters and stored contents move with the hatch.
 - Player-installed hatches can be removed from the selected machine inspector when their local buffer is empty; removed hatches return to workshop storage.
 - Some special buildings have predefined built-in hatches that cannot be changed by the player.
 - Built-in hatches are part of the building definition, not inventory items.
@@ -122,7 +123,9 @@ The active engine direction is Phaser 3. The game is fundamentally 2D/isometric 
 - LV energy input/output hatches store 38400 EU and move 32 EU/t.
 - LV energy cables connect adjacent machines edge-to-edge when the source has an energy output hatch and the target has an energy input hatch on the opposing side.
 - Energy and logistics connections are created through world overlay modes rather than inspector install buttons.
-- In an overlay mode, the player selects a cable or pipe from the left panel, clicks a source machine, then clicks an adjacent target machine with opposing compatible hatches.
+- In an overlay mode, the player selects a cable or pipe from the left panel, then drags from one visible hatch endpoint to an adjacent opposing compatible hatch endpoint.
+- Energy overlays show energy hatches; logistics overlays show item/fluid hatches filtered by the selected pipe medium when a pipe is selected.
+- Clicking a non-machine tile in an overlay mode clears the right-side inspector selection rather than inspecting that tile.
 - Logistics overlay currently records and draws item/fluid pipe links; actual item/fluid transfer through those links is future work.
 - Machine outputs stay inside installed output hatches unless a logistics route or manual collection moves them.
 - The rotary drill requires an energy input hatch and an item output hatch; it drains EU from input hatches and stores mined output in item output hatches.
@@ -261,9 +264,10 @@ These are initial working recipes for the first objective. They can be rebalance
 
 - Topbar shows brand, tabs, real power state, storage capacity, mesh channel state, and current placement action.
 - Left rail shows build options and inventory.
+- The left rail separates tools from general inventory: hatches live in a hatch section, cables/pipes live in connection tools, and those items are hidden from the general inventory list.
 - Right rail shows selection details, hatches, recipe data, and adjacency notes.
 - Topbar overlay toggles are modes on the world view, not separate pages; active overlays highlight connectable machines and current connection source.
-- Right rail machine hatch sockets are direct drag/drop targets. Clicking a non-empty player-installed hatch removes it if the buffer is empty.
+- Right rail machine hatch sockets are direct drag/drop targets. Dragging over a socket previews that hatch on the selected machine's world hatch wheel. Clicking a non-empty player-installed hatch removes it if the buffer is empty.
 - Bottom statusbar shows objective progress, storage availability, and short contextual help.
 - Future modal/config UI should edit installed edge hatches spatially and clearly show edge direction.
 - Non-world HUD pages disable Phaser world input so UI clicks cannot select world tiles underneath.

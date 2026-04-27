@@ -17,6 +17,7 @@ import {
   MATERIAL_BY_NAME,
   MAP_TILE_BY_KEY,
   OPPOSITE_EDGE,
+  cloneSlots,
   resolveTier,
   slotsForMachine,
   TERRAINS,
@@ -58,6 +59,21 @@ interface TerrainChunkTexture {
   lastUsed: number;
 }
 
+interface HatchPreview {
+  edgeId: EdgeId;
+  slotIndex: number;
+  hatchType: HatchTypeId;
+}
+
+interface HatchEndpoint {
+  key: string;
+  edgeId: EdgeId;
+  slotIndex: number;
+  hatchType: HatchTypeId;
+  x: number;
+  y: number;
+}
+
 const TERRAIN_CHUNK_SIZE = 12;
 const MAX_TERRAIN_CHUNK_TEXTURES = 160;
 
@@ -76,6 +92,9 @@ export class GameScene extends Phaser.Scene {
   private connectionMode: ConnectionMode = 'none';
   private selectedConnectorItem: string | null = null;
   private connectionSourceKey: string | null = null;
+  private hatchPreview: HatchPreview | null = null;
+  private connectionDragSource: HatchEndpoint | null = null;
+  private connectionDragPoint: { x: number; y: number } | null = null;
   private hudPage: HudPage = 'world';
   private lastMessage = 'Select a tile, mine deposits from the inspector, or drag a building from Build.';
   private pointerDownAt: Phaser.Math.Vector2 | null = null;
@@ -110,7 +129,9 @@ export class GameScene extends Phaser.Scene {
       startCraft: (recipeId) => this.startManualCraft(recipeId),
       cancelCraft: (jobId) => this.cancelManualCraft(jobId),
       installHatch: (edgeId, slotIndex, hatchType) => this.installHatch(edgeId, slotIndex, hatchType),
+      moveHatch: (fromEdgeId, fromSlotIndex, toEdgeId, toSlotIndex) => this.moveHatch(fromEdgeId, fromSlotIndex, toEdgeId, toSlotIndex),
       removeHatch: (edgeId, slotIndex) => this.removeHatch(edgeId, slotIndex),
+      previewHatch: (edgeId, slotIndex, hatchType) => this.previewHatch(edgeId, slotIndex, hatchType),
       collectMachineBuffer: () => this.collectMachineBuffer(),
       setHatchFilter: (hatchId, filter) => this.setHatchFilter(hatchId, filter),
       setConnectionMode: (mode) => this.setConnectionMode(mode),
@@ -184,10 +205,6 @@ export class GameScene extends Phaser.Scene {
     this.drawLogisticsPipes(pipes, placementByKey);
     this.worldLayer.add(pipes);
 
-    const overlay = this.add.graphics();
-    this.drawConnectionOverlay(overlay, sortedTiles, placementByKey);
-    this.worldLayer.add(overlay);
-
     const machines = this.add.graphics();
     sortedTiles.forEach((tile) => {
       const key = hexKey(tile);
@@ -195,10 +212,15 @@ export class GameScene extends Phaser.Scene {
       if (!placement) return;
 
       const slots = this.slotsByKey.get(key);
+      const renderSlots = key === this.selectedKey ? this.previewSlots(slots) : slots;
       const state = this.simulation.getMachineState(placement, slots);
-      drawMachine(machines, tile.x, tile.y - 33, MACHINES[placement.machineId], resolveTier(slots), slots, key === this.selectedKey, state, this.tickPhase());
+      drawMachine(machines, tile.x, tile.y - 33, MACHINES[placement.machineId], resolveTier(slots), renderSlots, key === this.selectedKey, state, this.tickPhase());
     });
     this.worldLayer.add(machines);
+
+    const overlay = this.add.graphics();
+    this.drawConnectionOverlay(overlay, sortedTiles, placementByKey);
+    this.worldLayer.add(overlay);
 
     if (this.buildMachineId && this.buildPreviewKey) {
       const previewTile = MAP_TILE_BY_KEY.get(this.buildPreviewKey);
@@ -211,6 +233,13 @@ export class GameScene extends Phaser.Scene {
       }
     }
 
+  }
+
+  private previewSlots(slots: SlotGrid | undefined): SlotGrid | undefined {
+    if (!slots || !this.hatchPreview) return slots;
+    const preview = cloneSlots(slots);
+    preview[this.hatchPreview.edgeId][this.hatchPreview.slotIndex] = this.hatchPreview.hatchType;
+    return preview;
   }
 
   private drawEnergyCables(graphics: Phaser.GameObjects.Graphics, placementByKey: Map<string, MachinePlacement>): void {
@@ -284,14 +313,93 @@ export class GameScene extends Phaser.Scene {
     if (this.connectionMode === 'none') return;
 
     const color = this.connectionMode === 'energy' ? 0xf0a147 : 0x72c97a;
+    const endpoints = this.getConnectionEndpoints(sortedTiles, placementByKey);
+
+    endpoints.forEach((endpoint) => {
+      const isSource = endpoint.key === this.connectionSourceKey
+        || (this.connectionDragSource?.key === endpoint.key && this.connectionDragSource.edgeId === endpoint.edgeId && this.connectionDragSource.slotIndex === endpoint.slotIndex);
+      this.drawOverlayHatchEndpoint(graphics, endpoint, isSource);
+    });
+
+    if (this.connectionDragSource && this.connectionDragPoint) {
+      graphics.lineStyle(5, 0x2f2419, 0.34);
+      graphics.lineBetween(this.connectionDragSource.x, this.connectionDragSource.y, this.connectionDragPoint.x, this.connectionDragPoint.y);
+      graphics.lineStyle(2.4, color, 0.92);
+      graphics.lineBetween(this.connectionDragSource.x, this.connectionDragSource.y, this.connectionDragPoint.x, this.connectionDragPoint.y);
+    }
+
     sortedTiles.forEach((tile) => {
       const key = hexKey(tile);
       if (!placementByKey.has(key)) return;
       if (!this.machineSupportsCurrentConnector(key)) return;
 
       const isSource = key === this.connectionSourceKey;
-      this.strokeOverlayHex(graphics, tile.x, tile.y, color, isSource ? 0.95 : 0.42, isSource ? 4 : 2);
+      this.strokeOverlayHex(graphics, tile.x, tile.y, color, isSource ? 0.48 : 0.18, isSource ? 3 : 1.4);
     });
+  }
+
+  private getConnectionEndpoints(sortedTiles: PositionedTile[], placementByKey: Map<string, MachinePlacement>): HatchEndpoint[] {
+    const endpoints: HatchEndpoint[] = [];
+
+    sortedTiles.forEach((tile) => {
+      const key = hexKey(tile);
+      if (!placementByKey.has(key)) return;
+      const slots = this.slotsByKey.get(key);
+      if (!slots) return;
+
+      EDGES.forEach((edge) => {
+        slots[edge.id].forEach((hatchType, slotIndex) => {
+          if (!this.isHatchVisibleInOverlay(hatchType)) return;
+          const position = this.hatchEndpointPosition(tile, edge.id, slotIndex);
+          endpoints.push({ key, edgeId: edge.id, slotIndex, hatchType, x: position.x, y: position.y });
+        });
+      });
+    });
+
+    return endpoints;
+  }
+
+  private hatchEndpointPosition(tile: PositionedTile, edgeId: EdgeId, slotIndex: number): { x: number; y: number } {
+    const edge = EDGES.find((candidate) => candidate.id === edgeId) ?? EDGES[0];
+    const offset = [-1, 0, 1][slotIndex] ?? 0;
+    const ring = 51;
+    const angle = (Math.PI / 180) * (edge.angle + offset * 18);
+    const centerY = tile.y - 32;
+    return {
+      x: tile.x + Math.sin(angle) * ring,
+      y: centerY - 18 - Math.cos(angle) * ring * WORLD_TILT,
+    };
+  }
+
+  private drawOverlayHatchEndpoint(graphics: Phaser.GameObjects.Graphics, endpoint: HatchEndpoint, active: boolean): void {
+    const color = hatchDirectionColor(endpoint.hatchType);
+    const size = active ? 16 : 13;
+    const x = endpoint.x;
+    const y = endpoint.y;
+
+    graphics.fillStyle(0x353943, 0.52);
+    graphics.fillRoundedRect(x - size / 2 - 2, y - size / 2 - 2, size + 4, size + 4, 3);
+    graphics.fillStyle(0xb8bfcc, active ? 0.96 : 0.78);
+    graphics.fillRoundedRect(x - size / 2, y - size / 2, size, size, 2);
+    graphics.fillStyle(0x2b2d2f, 1);
+    graphics.fillRoundedRect(x - size * 0.28, y - size * 0.28, size * 0.56, size * 0.56, 1.5);
+    graphics.fillStyle(color, active ? 1 : 0.9);
+
+    const direction = HATCH_TYPES[endpoint.hatchType].direction;
+    if (direction === 'in') {
+      fillTriangle(graphics, x, y - size * 0.46, x - 3, y - size * 0.64, x + 3, y - size * 0.64);
+      fillTriangle(graphics, x, y + size * 0.46, x - 3, y + size * 0.64, x + 3, y + size * 0.64);
+      fillTriangle(graphics, x - size * 0.46, y, x - size * 0.64, y - 3, x - size * 0.64, y + 3);
+      fillTriangle(graphics, x + size * 0.46, y, x + size * 0.64, y - 3, x + size * 0.64, y + 3);
+      return;
+    }
+
+    if (direction === 'out') {
+      fillTriangle(graphics, x, y - size * 0.68, x - 3, y - size * 0.5, x + 3, y - size * 0.5);
+      fillTriangle(graphics, x, y + size * 0.68, x - 3, y + size * 0.5, x + 3, y + size * 0.5);
+      fillTriangle(graphics, x - size * 0.68, y, x - size * 0.5, y - 3, x - size * 0.5, y + 3);
+      fillTriangle(graphics, x + size * 0.68, y, x + size * 0.5, y - 3, x + size * 0.5, y + 3);
+    }
   }
 
   private strokeOverlayHex(graphics: Phaser.GameObjects.Graphics, x: number, y: number, color: number, alpha: number, width: number): void {
@@ -459,6 +567,7 @@ export class GameScene extends Phaser.Scene {
 
   private installHatch(edgeId: EdgeId, slotIndex: number, hatchType: HatchTypeId): void {
     if (!this.selectedKey) return;
+    this.hatchPreview = null;
 
     const placement = this.placements.find((candidate) => hexKey(candidate) === this.selectedKey);
     const slots = this.slotsByKey.get(this.selectedKey);
@@ -497,6 +606,61 @@ export class GameScene extends Phaser.Scene {
     this.lastMessage = `Installed ${HATCH_TYPES[hatchType].name} on ${edgeId}${slotIndex + 1}.`;
     this.renderWorld();
     this.publishHudState();
+  }
+
+  private moveHatch(fromEdgeId: EdgeId, fromSlotIndex: number, toEdgeId: EdgeId, toSlotIndex: number): void {
+    if (!this.selectedKey) return;
+    this.hatchPreview = null;
+
+    const placement = this.placements.find((candidate) => hexKey(candidate) === this.selectedKey);
+    const slots = this.slotsByKey.get(this.selectedKey);
+    if (!placement || !slots) {
+      this.lastMessage = 'Select a placed machine first.';
+      this.publishHudState();
+      return;
+    }
+
+    if (placement.machineId === 'controller') {
+      this.lastMessage = 'Mesh controller hatches are built in and cannot be rearranged.';
+      this.publishHudState();
+      return;
+    }
+
+    if (!Number.isInteger(fromSlotIndex) || !Number.isInteger(toSlotIndex) || fromSlotIndex < 0 || toSlotIndex < 0 || fromSlotIndex >= slots[fromEdgeId].length || toSlotIndex >= slots[toEdgeId].length) {
+      this.lastMessage = 'Invalid hatch move target.';
+      this.publishHudState();
+      return;
+    }
+
+    if (fromEdgeId === toEdgeId && fromSlotIndex === toSlotIndex) {
+      this.lastMessage = 'Hatch stayed in place.';
+      this.publishHudState();
+      return;
+    }
+
+    const hatchType = slots[fromEdgeId][fromSlotIndex];
+    if (hatchType === 'empty') {
+      this.lastMessage = 'Drag an installed hatch first.';
+      this.publishHudState();
+      return;
+    }
+
+    const targetType = slots[toEdgeId][toSlotIndex];
+    slots[toEdgeId][toSlotIndex] = hatchType;
+    slots[fromEdgeId][fromSlotIndex] = targetType;
+    this.simulation.moveHatchState(this.selectedKey, fromEdgeId, fromSlotIndex, toEdgeId, toSlotIndex);
+    this.lastMessage = targetType === 'empty'
+      ? `Moved ${HATCH_TYPES[hatchType].name} to ${toEdgeId}${toSlotIndex + 1}.`
+      : `Swapped ${HATCH_TYPES[hatchType].name} with ${HATCH_TYPES[targetType].name}.`;
+    this.renderWorld();
+    this.publishHudState();
+  }
+
+  private previewHatch(edgeId: EdgeId | null, slotIndex: number | null, hatchType: HatchTypeId | null): void {
+    const nextPreview = edgeId && slotIndex !== null && hatchType ? { edgeId, slotIndex, hatchType } : null;
+    if (this.hatchPreview?.edgeId === nextPreview?.edgeId && this.hatchPreview?.slotIndex === nextPreview?.slotIndex && this.hatchPreview?.hatchType === nextPreview?.hatchType) return;
+    this.hatchPreview = nextPreview;
+    this.renderWorld();
   }
 
   private removeHatch(edgeId: EdgeId, slotIndex: number): void {
@@ -615,11 +779,32 @@ export class GameScene extends Phaser.Scene {
     });
 
     this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+      if (this.connectionMode !== 'none') {
+        const endpoint = this.connectionEndpointAtPointer(pointer);
+        if (endpoint) {
+          this.connectionDragSource = endpoint;
+          this.connectionDragPoint = { x: endpoint.x, y: endpoint.y };
+          this.connectionSourceKey = endpoint.key;
+          this.selectedKey = endpoint.key;
+          this.lastMessage = `Drag from ${HATCH_TYPES[endpoint.hatchType].name} to an opposing adjacent hatch.`;
+          this.renderWorld();
+          this.publishHudState();
+          return;
+        }
+      }
+
       this.pointerDownAt = new Phaser.Math.Vector2(pointer.x, pointer.y);
       this.cameraScrollAt = new Phaser.Math.Vector2(camera.scrollX, camera.scrollY);
     });
 
     this.input.on('pointermove', (pointer: Phaser.Input.Pointer) => {
+      if (this.connectionDragSource) {
+        const worldPoint = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
+        this.connectionDragPoint = { x: worldPoint.x, y: worldPoint.y };
+        this.renderWorld();
+        return;
+      }
+
       if (!pointer.isDown || !this.pointerDownAt || !this.cameraScrollAt) return;
       const dx = pointer.x - this.pointerDownAt.x;
       const dy = pointer.y - this.pointerDownAt.y;
@@ -630,6 +815,15 @@ export class GameScene extends Phaser.Scene {
     });
 
     this.input.on('pointerup', (pointer: Phaser.Input.Pointer) => {
+      if (this.connectionDragSource) {
+        this.finishConnectionDrag(pointer);
+        this.time.delayedCall(0, () => {
+          this.pointerDownAt = null;
+          this.cameraScrollAt = null;
+        });
+        return;
+      }
+
       const dragged = this.wasDragged(pointer);
       if (!dragged) this.handleWorldPointerUp(pointer);
       if (dragged) this.queueWorldRender();
@@ -722,7 +916,9 @@ export class GameScene extends Phaser.Scene {
     this.connectionMode = mode;
     this.connectionSourceKey = null;
     if (mode === 'none') this.selectedConnectorItem = null;
-    if (mode === 'energy' && this.selectedConnectorItem !== LV_CABLE_ITEM) this.selectedConnectorItem = null;
+    if (mode === 'energy' && this.selectedConnectorItem !== LV_CABLE_ITEM) {
+      this.selectedConnectorItem = this.simulation.getInventoryCount(LV_CABLE_ITEM) > 0 ? LV_CABLE_ITEM : null;
+    }
     if (mode === 'logistics' && !MATERIAL_BY_NAME[this.selectedConnectorItem ?? '']?.pipe) this.selectedConnectorItem = null;
     if (mode === 'none') {
       this.lastMessage = 'Connection overlay closed.';
@@ -744,7 +940,7 @@ export class GameScene extends Phaser.Scene {
     this.connectionMode = mode;
     this.selectedConnectorItem = item;
     this.connectionSourceKey = null;
-    this.lastMessage = `${mode === 'energy' ? 'Energy' : 'Logistics'} overlay: selected ${item}. Click a source machine, then an adjacent target.`;
+    this.lastMessage = `${mode === 'energy' ? 'Energy' : 'Logistics'} overlay: selected ${item}. Drag between adjacent opposing hatches.`;
     this.renderWorld();
     this.publishHudState();
   }
@@ -752,7 +948,10 @@ export class GameScene extends Phaser.Scene {
   private handleConnectionPointerUp(key: string): void {
     const placement = this.placements.find((candidate) => hexKey(candidate) === key);
     if (!placement) {
-      this.lastMessage = 'Connection overlays only connect placed machines.';
+      this.selectedKey = null;
+      this.connectionSourceKey = null;
+      this.lastMessage = 'Selection cleared.';
+      this.renderWorld();
       this.publishHudState();
       return;
     }
@@ -790,6 +989,157 @@ export class GameScene extends Phaser.Scene {
 
     this.renderWorld();
     this.publishHudState();
+  }
+
+  private finishConnectionDrag(pointer: Phaser.Input.Pointer): void {
+    const source = this.connectionDragSource;
+    this.connectionDragSource = null;
+    this.connectionDragPoint = null;
+    if (!source) return;
+
+    const target = this.connectionEndpointAtPointer(pointer);
+    if (!target) {
+      this.lastMessage = 'Drop on a visible compatible hatch to connect.';
+      this.renderWorld();
+      this.publishHudState();
+      return;
+    }
+
+    if (source.key === target.key && source.edgeId === target.edgeId && source.slotIndex === target.slotIndex) {
+      this.lastMessage = 'Connection cancelled.';
+      this.renderWorld();
+      this.publishHudState();
+      return;
+    }
+
+    const connected = this.connectionMode === 'energy'
+      ? this.connectEnergyEndpoints(source, target)
+      : this.connectLogisticsEndpoints(source, target);
+    if (connected) {
+      this.connectionSourceKey = target.key;
+      this.selectedKey = target.key;
+    }
+
+    this.renderWorld();
+    this.publishHudState();
+  }
+
+  private connectionEndpointAtPointer(pointer: Phaser.Input.Pointer): HatchEndpoint | null {
+    const worldPoint = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
+    const endpoints = this.getConnectionEndpointsForAllPlacements();
+    const maxDistance = 18 / Math.max(0.65, this.cameras.main.zoom);
+    let best: HatchEndpoint | null = null;
+    let bestDistance = maxDistance;
+
+    endpoints.forEach((endpoint) => {
+      const distance = Math.hypot(endpoint.x - worldPoint.x, endpoint.y - worldPoint.y);
+      if (distance >= bestDistance) return;
+      best = endpoint;
+      bestDistance = distance;
+    });
+
+    return best;
+  }
+
+  private getConnectionEndpointsForAllPlacements(): HatchEndpoint[] {
+    const placementByKey = new Map(this.placements.map((placement) => [hexKey(placement), placement]));
+    const tiles = this.placements
+      .map((placement) => MAP_TILE_BY_KEY.get(hexKey(placement)))
+      .filter((tile): tile is MapTile => Boolean(tile))
+      .map((tile) => this.positionTile(tile));
+    return this.getConnectionEndpoints(tiles, placementByKey);
+  }
+
+  private connectEnergyEndpoints(source: HatchEndpoint, target: HatchEndpoint): boolean {
+    if (this.selectedConnectorItem !== LV_CABLE_ITEM) {
+      this.lastMessage = 'Select an LV energy cable for the energy overlay.';
+      return false;
+    }
+
+    if (!isEnergyHatch(source.hatchType) || !isEnergyHatch(target.hatchType)) {
+      this.lastMessage = 'Energy cables can only link energy hatches.';
+      return false;
+    }
+
+    if (!isOpposingHatchPair(source.hatchType, target.hatchType)) {
+      this.lastMessage = 'Energy cables need one output hatch and one input hatch.';
+      return false;
+    }
+
+    return this.connectEndpointPair(source, target, LV_CABLE_ITEM, 'energy');
+  }
+
+  private connectLogisticsEndpoints(source: HatchEndpoint, target: HatchEndpoint): boolean {
+    const pipeItem = this.selectedConnectorItem;
+    const pipe = pipeItem ? MATERIAL_BY_NAME[pipeItem]?.pipe : undefined;
+    if (!pipeItem || !pipe) {
+      this.lastMessage = 'Select an item or fluid pipe for the logistics overlay.';
+      return false;
+    }
+
+    const expectedIn: HatchTypeId = pipe.medium === 'fluid' ? 'fluid_in' : 'item_in';
+    const expectedOut: HatchTypeId = pipe.medium === 'fluid' ? 'fluid_out' : 'item_out';
+    const hatchesMatchMedium = (source.hatchType === expectedIn || source.hatchType === expectedOut) && (target.hatchType === expectedIn || target.hatchType === expectedOut);
+    if (!hatchesMatchMedium) {
+      this.lastMessage = `${pipe.medium === 'fluid' ? 'Fluid' : 'Item'} pipes can only link matching ${pipe.medium} hatches.`;
+      return false;
+    }
+
+    if (!isOpposingHatchPair(source.hatchType, target.hatchType)) {
+      this.lastMessage = 'Pipes need one output hatch and one input hatch.';
+      return false;
+    }
+
+    return this.connectEndpointPair(source, target, pipeItem, 'logistics');
+  }
+
+  private connectEndpointPair(source: HatchEndpoint, target: HatchEndpoint, connectorItem: string, mode: 'energy' | 'logistics'): boolean {
+    const edgeId = this.edgeBetween(source.key, target.key);
+    if (!edgeId) {
+      this.lastMessage = `${mode === 'energy' ? 'Energy cables' : 'Pipes'} can only connect adjacent machines.`;
+      return false;
+    }
+
+    const opposite = OPPOSITE_EDGE[edgeId];
+    if (source.edgeId !== edgeId || target.edgeId !== opposite) {
+      this.lastMessage = 'Drop onto hatches that face each other across the shared edge.';
+      return false;
+    }
+
+    if (mode === 'energy') {
+      const sourceCables = this.cablesByKey.get(source.key) ?? createEmptyCables();
+      const targetCables = this.cablesByKey.get(target.key) ?? createEmptyCables();
+      if (sourceCables[source.edgeId] || targetCables[target.edgeId]) {
+        this.lastMessage = 'That edge already has an LV energy cable.';
+        return false;
+      }
+      if (!this.simulation.consumeInventoryItem(connectorItem)) {
+        this.lastMessage = `Craft ${connectorItem} first.`;
+        return false;
+      }
+      sourceCables[source.edgeId] = true;
+      targetCables[target.edgeId] = true;
+      this.cablesByKey.set(source.key, sourceCables);
+      this.cablesByKey.set(target.key, targetCables);
+    } else {
+      const sourcePipes = this.pipesByKey.get(source.key) ?? createEmptyPipes();
+      const targetPipes = this.pipesByKey.get(target.key) ?? createEmptyPipes();
+      if (sourcePipes[source.edgeId] || targetPipes[target.edgeId]) {
+        this.lastMessage = 'That edge already has a logistics pipe.';
+        return false;
+      }
+      if (!this.simulation.consumeInventoryItem(connectorItem)) {
+        this.lastMessage = `Craft ${connectorItem} first.`;
+        return false;
+      }
+      sourcePipes[source.edgeId] = connectorItem;
+      targetPipes[target.edgeId] = connectorItem;
+      this.pipesByKey.set(source.key, sourcePipes);
+      this.pipesByKey.set(target.key, targetPipes);
+    }
+
+    this.lastMessage = `Connected ${source.key} to ${target.key} with ${connectorItem}.`;
+    return true;
   }
 
   private connectEnergy(sourceKey: string, targetKey: string): boolean {
@@ -902,6 +1252,17 @@ export class GameScene extends Phaser.Scene {
     if (pipe?.medium === 'fluid') return hasHatch(slots, 'fluid_in') || hasHatch(slots, 'fluid_out');
     if (pipe?.medium === 'item') return hasHatch(slots, 'item_in') || hasHatch(slots, 'item_out');
     return hasHatch(slots, 'item_in') || hasHatch(slots, 'item_out') || hasHatch(slots, 'fluid_in') || hasHatch(slots, 'fluid_out');
+  }
+
+  private isHatchVisibleInOverlay(hatchType: HatchTypeId): boolean {
+    if (hatchType === 'empty') return false;
+    if (this.connectionMode === 'energy') return isEnergyHatch(hatchType);
+    if (this.connectionMode !== 'logistics') return false;
+
+    const pipe = this.selectedConnectorItem ? MATERIAL_BY_NAME[this.selectedConnectorItem]?.pipe : undefined;
+    if (pipe?.medium === 'fluid') return hatchType === 'fluid_in' || hatchType === 'fluid_out';
+    if (pipe?.medium === 'item') return hatchType === 'item_in' || hatchType === 'item_out';
+    return hatchType === 'item_in' || hatchType === 'item_out' || hatchType === 'fluid_in' || hatchType === 'fluid_out';
   }
 
   private publishHudState(): void {
@@ -1118,4 +1479,30 @@ function hasHatch(slots: SlotGrid | undefined, hatchType: HatchTypeId): boolean 
 
 function hasEdgeHatch(slots: SlotGrid | undefined, edgeId: EdgeId, hatchType: HatchTypeId): boolean {
   return slots?.[edgeId]?.includes(hatchType) ?? false;
+}
+
+function isEnergyHatch(hatchType: HatchTypeId): boolean {
+  return hatchType === 'energy_in' || hatchType === 'energy_out';
+}
+
+function isOpposingHatchPair(first: HatchTypeId, second: HatchTypeId): boolean {
+  return HATCH_TYPES[first].direction !== HATCH_TYPES[second].direction
+    && (HATCH_TYPES[first].direction === 'in' || HATCH_TYPES[first].direction === 'out')
+    && (HATCH_TYPES[second].direction === 'in' || HATCH_TYPES[second].direction === 'out');
+}
+
+function hatchDirectionColor(hatchType: HatchTypeId): number {
+  const direction = HATCH_TYPES[hatchType].direction;
+  if (direction === 'in') return 0x2468b8;
+  if (direction === 'out') return 0xf28c28;
+  return HATCH_TYPES[hatchType].color;
+}
+
+function fillTriangle(graphics: Phaser.GameObjects.Graphics, x1: number, y1: number, x2: number, y2: number, x3: number, y3: number): void {
+  graphics.beginPath();
+  graphics.moveTo(x1, y1);
+  graphics.lineTo(x2, y2);
+  graphics.lineTo(x3, y3);
+  graphics.closePath();
+  graphics.fillPath();
 }
