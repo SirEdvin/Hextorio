@@ -86,7 +86,7 @@ button { font: inherit; }
 #main-menu.hidden { display: none; }
 
 .main-menu-card {
-  width: min(1040px, 100%);
+  width: min(1280px, 100%);
   max-height: min(820px, calc(100vh - 48px));
   overflow: auto;
   padding: 34px;
@@ -271,49 +271,234 @@ button { font: inherit; }
 
 .menu-save-note { margin: 14px 0 0; }
 
-.developer-menu h1 { max-width: 640px; }
+.developer-menu h1 { max-width: 760px; }
 
-.dev-style-summary {
-  max-width: 760px;
-  margin: -6px 0 16px;
-  padding: 14px 16px;
+.developer-menu .menu-copy { max-width: 720px; }
+
+.dev-approach-board {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 10px;
+  margin-bottom: 18px;
+}
+
+.dev-approach-card {
+  position: relative;
+  min-height: 138px;
+  padding: 13px;
   border: 1px solid rgba(44, 37, 29, 0.1);
-  border-radius: 16px;
-  background: rgba(255, 250, 242, 0.55);
+  border-radius: 18px;
+  background: rgba(255, 250, 242, 0.58);
+  overflow: hidden;
 }
 
-.dev-style-summary h2 {
-  margin: 0 0 5px;
+.dev-approach-card::before {
+  content: '';
+  position: absolute;
+  inset: auto 12px 12px auto;
+  width: 38px;
+  height: 38px;
+  opacity: 0.22;
+  background: var(--accent, var(--violet));
+  clip-path: polygon(25% 4%, 75% 4%, 100% 50%, 75% 96%, 25% 96%, 0 50%);
+}
+
+.dev-approach-card.approach-atelier { --accent: var(--heat); }
+.dev-approach-card.approach-modular { --accent: #6b7786; }
+.dev-approach-card.approach-blueprint { --accent: #57c7ef; }
+.dev-approach-card.approach-cutaway { --accent: #72c97a; }
+.dev-approach-card.approach-badge { --accent: var(--violet); }
+
+.dev-approach-card b {
+  position: relative;
+  display: block;
+  margin-bottom: 3px;
+  color: var(--ink);
   font-family: var(--font-display);
-  font-size: 22px;
+  font-size: 16px;
+  line-height: 1.05;
 }
 
-.dev-style-summary p {
+.dev-approach-card span {
+  position: relative;
+  display: block;
+  margin-bottom: 8px;
+  color: var(--accent, var(--violet));
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.dev-approach-card p {
+  position: relative;
   margin: 0;
   color: var(--ink-2);
-  line-height: 1.5;
+  font-size: 12px;
+  line-height: 1.45;
 }
 
-.dev-machine-grid {
+.dev-selection-panel {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(145px, 1fr));
   gap: 10px;
+  margin-bottom: 18px;
+  padding: 14px;
+  border: 1px solid rgba(44, 37, 29, 0.1);
+  border-radius: 18px;
+  background: rgba(255, 250, 242, 0.68);
+}
+
+.dev-selection-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.dev-selection-header b {
+  display: block;
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: 18px;
+}
+
+.dev-selection-header span,
+.dev-selection-status {
+  color: var(--ink-3);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.dev-selection-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.dev-selection-output {
+  width: 100%;
+  min-height: 88px;
+  padding: 10px 12px;
+  border: 1px solid var(--rail-line);
+  border-radius: 12px;
+  background: #fffaf2;
+  color: var(--ink);
+  font: 12px/1.5 var(--font-mono);
+  resize: vertical;
+}
+
+.dev-selection-status {
+  margin: 0;
+}
+
+.dev-comparison {
+  display: grid;
+  gap: 10px;
+  overflow-x: auto;
+  padding-bottom: 5px;
+}
+
+.dev-comparison-header,
+.dev-comparison-row {
+  display: grid;
+  grid-template-columns: 170px repeat(5, minmax(136px, 1fr));
+  gap: 10px;
+  min-width: 930px;
+}
+
+.dev-comparison-header {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+}
+
+.dev-comparison-header span {
+  padding: 8px 10px;
+  border: 1px solid rgba(44, 37, 29, 0.1);
+  border-radius: 999px;
+  background: rgba(251, 244, 232, 0.94);
+  color: var(--ink-2);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+.dev-machine-identity {
+  display: flex;
+  min-height: 172px;
+  flex-direction: column;
+  gap: 6px;
+  padding: 13px;
+  border: 1px solid rgba(44, 37, 29, 0.1);
+  border-radius: 18px;
+  background: rgba(255, 250, 242, 0.72);
+}
+
+.dev-machine-identity b {
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: 17px;
+  line-height: 1.05;
+}
+
+.dev-machine-identity span {
+  color: var(--violet);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.dev-machine-identity p {
+  margin: auto 0 0;
+  color: var(--ink-2);
+  font-size: 11px;
+  line-height: 1.38;
 }
 
 .dev-machine-card {
   display: grid;
-  gap: 8px;
-  min-height: 168px;
-  padding: 12px;
+  grid-template-rows: auto min-content min-content;
+  gap: 6px;
+  min-height: 172px;
+  padding: 10px;
   border: 1px solid rgba(44, 37, 29, 0.11);
   border-radius: 16px;
   background: rgba(255, 250, 242, 0.58);
   overflow: hidden;
 }
 
+button.dev-machine-card {
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+
+.dev-machine-card.approach-atelier { background: linear-gradient(180deg, rgba(255, 247, 231, 0.8), rgba(234, 205, 171, 0.48)); }
+.dev-machine-card.approach-modular { background: linear-gradient(180deg, rgba(235, 239, 241, 0.82), rgba(190, 199, 208, 0.5)); }
+.dev-machine-card.approach-blueprint { background: linear-gradient(180deg, rgba(21, 56, 78, 0.95), rgba(10, 32, 50, 0.94)); }
+.dev-machine-card.approach-cutaway { background: linear-gradient(180deg, rgba(249, 239, 202, 0.82), rgba(207, 155, 103, 0.5)); }
+.dev-machine-card.approach-badge { background: linear-gradient(180deg, rgba(46, 52, 64, 0.94), rgba(34, 28, 42, 0.96)); }
+
 .dev-machine-card b {
   color: var(--ink);
   font-size: 12px;
+}
+
+.dev-machine-card.approach-blueprint b,
+.dev-machine-card.approach-blueprint span,
+.dev-machine-card.approach-badge b,
+.dev-machine-card.approach-badge span {
+  color: rgba(255, 255, 255, 0.78);
 }
 
 .dev-machine-card span {
@@ -326,10 +511,41 @@ button { font: inherit; }
 
 .dev-machine-stage {
   position: relative;
-  height: 98px;
+  height: 104px;
   display: grid;
   place-items: center;
+  border-radius: 14px;
+  background:
+    radial-gradient(circle at 50% 36%, rgba(255, 255, 255, 0.42), transparent 48%),
+    rgba(255, 250, 242, 0.34);
   isolation: isolate;
+}
+
+.dev-machine-card.approach-modular .dev-machine-stage {
+  background:
+    linear-gradient(135deg, rgba(255, 255, 255, 0.34) 0 24%, transparent 25% 100%),
+    linear-gradient(180deg, rgba(102, 116, 132, 0.22), rgba(62, 73, 88, 0.16));
+}
+
+.dev-machine-card.approach-blueprint .dev-machine-stage {
+  background:
+    linear-gradient(rgba(87, 199, 239, 0.13) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(87, 199, 239, 0.13) 1px, transparent 1px),
+    radial-gradient(circle at 50% 42%, rgba(87, 199, 239, 0.18), transparent 58%);
+  background-size: 14px 14px, 14px 14px, 100% 100%;
+}
+
+.dev-machine-card.approach-cutaway .dev-machine-stage {
+  background:
+    linear-gradient(90deg, transparent 0 48%, rgba(44, 37, 29, 0.08) 48% 52%, transparent 52% 100%),
+    radial-gradient(circle at 34% 35%, rgba(255, 255, 255, 0.42), transparent 45%),
+    rgba(255, 244, 216, 0.45);
+}
+
+.dev-machine-card.approach-badge .dev-machine-stage {
+  background:
+    radial-gradient(circle at 50% 45%, rgba(183, 133, 239, 0.22), transparent 58%),
+    linear-gradient(135deg, rgba(255, 255, 255, 0.08), transparent 44%);
 }
 
 .dev-machine-shadow {
@@ -364,7 +580,7 @@ button { font: inherit; }
 .dev-machine-sculpture.family-logistics { --accent: #d9a85f; }
 .dev-machine-sculpture.family-power { --accent: var(--heat); }
 
-.dev-machine-sculpture.style-atelier {
+.dev-machine-sculpture.approach-atelier {
   --body: #b98555;
   --body-2: #76513a;
   --edge: #4d3528;
@@ -372,20 +588,37 @@ button { font: inherit; }
   --light: #ffe4a2;
 }
 
-.dev-machine-sculpture.style-porcelain {
-  --body: #fff7df;
-  --body-2: #9fb9c9;
-  --edge: #7897ad;
-  --panel: #496273;
-  --light: #b8f4ff;
+.dev-machine-sculpture.approach-modular {
+  --body: #aeb8c4;
+  --body-2: #6b7786;
+  --edge: #334150;
+  --panel: #26313d;
+  --light: #f6d56f;
 }
 
-.dev-machine-sculpture.style-brass {
-  --body: #d7a145;
-  --body-2: #714d25;
-  --edge: #6e4d20;
-  --panel: #3b2b1a;
-  --light: #ffe08a;
+.dev-machine-sculpture.approach-blueprint {
+  --body: rgba(87, 199, 239, 0.06);
+  --body-2: rgba(87, 199, 239, 0.18);
+  --edge: #57c7ef;
+  --panel: #a7ecff;
+  --light: #effcff;
+  filter: drop-shadow(0 0 5px rgba(87, 199, 239, 0.32));
+}
+
+.dev-machine-sculpture.approach-cutaway {
+  --body: rgba(242, 217, 158, 0.75);
+  --body-2: #a8673f;
+  --edge: #70452d;
+  --panel: #323844;
+  --light: #fff1a8;
+}
+
+.dev-machine-sculpture.approach-badge {
+  --body: #3e4657;
+  --body-2: #252b36;
+  --edge: rgba(255, 255, 255, 0.78);
+  --panel: #fff4d0;
+  --light: #fffbdc;
 }
 
 .dev-machine-sculpture .dev-plinth {
@@ -398,11 +631,7 @@ button { font: inherit; }
   border-radius: 10px 10px 16px 16px;
   background: linear-gradient(180deg, var(--body) 0%, var(--body-2) 100%);
   box-shadow: inset 0 5px 0 rgba(255, 255, 255, 0.18);
-}
-
-.dev-machine-sculpture.style-brass .dev-plinth {
-  clip-path: polygon(8% 0, 92% 0, 100% 45%, 88% 100%, 12% 100%, 0 45%);
-  border-radius: 0;
+  z-index: 1;
 }
 
 .dev-machine-sculpture .part {
@@ -410,6 +639,7 @@ button { font: inherit; }
   display: block;
   border-color: var(--edge);
   transform-origin: center;
+  z-index: 2;
 }
 
 .dev-machine-sculpture .cabin,
@@ -577,6 +807,429 @@ button { font: inherit; }
   animation: dev-smoke 1.6s ease-out infinite;
 }
 .dev-machine-sculpture .smoke::after { animation-delay: 0.55s; }
+
+.dev-machine-sculpture::before,
+.dev-machine-sculpture::after {
+  content: '';
+  position: absolute;
+  display: none;
+  pointer-events: none;
+}
+
+.dev-machine-card.approach-blueprint .dev-machine-shadow,
+.dev-machine-card.approach-badge .dev-machine-shadow {
+  background: rgba(87, 199, 239, 0.28);
+}
+
+.dev-machine-sculpture.approach-modular::before {
+  display: block;
+  left: 18px;
+  top: 19px;
+  z-index: 0;
+  width: 80px;
+  height: 53px;
+  border: 3px solid var(--edge);
+  border-radius: 7px;
+  background: linear-gradient(135deg, var(--body), var(--body-2));
+  box-shadow: inset 8px 0 0 rgba(255, 255, 255, 0.18), inset -8px 0 0 rgba(0, 0, 0, 0.12);
+  clip-path: polygon(8% 0, 92% 0, 100% 18%, 100% 82%, 92% 100%, 8% 100%, 0 82%, 0 18%);
+}
+
+.dev-machine-sculpture.approach-modular::after {
+  display: block;
+  left: 31px;
+  top: 30px;
+  z-index: 1;
+  width: 54px;
+  height: 30px;
+  border: 2px solid rgba(38, 49, 61, 0.62);
+  border-radius: 3px;
+  background:
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.12) 0 5px, transparent 5px 10px),
+    rgba(255, 255, 255, 0.08);
+}
+
+.dev-machine-sculpture.approach-modular .dev-plinth {
+  left: 12px;
+  right: 12px;
+  bottom: 5px;
+  height: 19px;
+  border-width: 3px;
+  border-radius: 4px;
+  background: linear-gradient(180deg, #d7dde4, var(--body-2));
+  clip-path: polygon(7% 0, 93% 0, 100% 44%, 90% 100%, 10% 100%, 0 44%);
+  box-shadow: inset 0 4px 0 rgba(255, 255, 255, 0.2);
+}
+
+.dev-machine-sculpture.approach-modular .part {
+  border-width: 3px;
+  border-radius: 4px;
+  box-shadow: none;
+}
+
+.dev-machine-sculpture.approach-modular .gear,
+.dev-machine-sculpture.approach-modular .flywheel,
+.dev-machine-sculpture.approach-modular .drum,
+.dev-machine-sculpture.approach-modular .turbine,
+.dev-machine-sculpture.approach-modular .valve {
+  border-style: solid;
+  background: var(--body-2);
+  box-shadow: inset 0 0 0 5px var(--accent);
+}
+
+.dev-machine-sculpture.approach-blueprint .dev-plinth {
+  left: 18px;
+  right: 18px;
+  bottom: 11px;
+  height: 17px;
+  border: 1px solid var(--edge);
+  border-radius: 2px;
+  background: rgba(87, 199, 239, 0.06);
+  box-shadow: 0 0 10px rgba(87, 199, 239, 0.22);
+}
+
+.dev-machine-sculpture.approach-blueprint .part {
+  border: 1px solid var(--edge);
+  border-radius: 2px;
+  background: rgba(87, 199, 239, 0.08);
+  box-shadow: 0 0 8px rgba(87, 199, 239, 0.24);
+  opacity: 0.95;
+}
+
+.dev-machine-sculpture.approach-blueprint .arm,
+.dev-machine-sculpture.approach-blueprint .pipe,
+.dev-machine-sculpture.approach-blueprint .link,
+.dev-machine-sculpture.approach-blueprint .bar,
+.dev-machine-sculpture.approach-blueprint .terminal,
+.dev-machine-sculpture.approach-blueprint .pumpjack,
+.dev-machine-sculpture.approach-blueprint .boom,
+.dev-machine-sculpture.approach-blueprint .sheet,
+.dev-machine-sculpture.approach-blueprint .pour,
+.dev-machine-sculpture.approach-blueprint .chute,
+.dev-machine-sculpture.approach-blueprint .water {
+  background: rgba(167, 236, 255, 0.16);
+}
+
+.dev-machine-sculpture.approach-blueprint .bulb,
+.dev-machine-sculpture.approach-blueprint .flame,
+.dev-machine-sculpture.approach-blueprint .droplet,
+.dev-machine-sculpture.approach-blueprint .fluid-drop,
+.dev-machine-sculpture.approach-blueprint .spark,
+.dev-machine-sculpture.approach-blueprint .cap,
+.dev-machine-sculpture.approach-blueprint .gauge {
+  background: var(--light);
+  box-shadow: 0 0 12px rgba(239, 252, 255, 0.72);
+}
+
+.dev-machine-sculpture.approach-cutaway::before {
+  display: block;
+  left: 20px;
+  top: 14px;
+  z-index: 0;
+  width: 76px;
+  height: 57px;
+  border: 2px solid rgba(112, 69, 45, 0.48);
+  border-radius: 12px 12px 18px 18px;
+  background:
+    linear-gradient(90deg, rgba(255, 255, 255, 0.44) 0 47%, rgba(255, 255, 255, 0.08) 47% 100%),
+    linear-gradient(180deg, rgba(242, 217, 158, 0.44), rgba(168, 103, 63, 0.2));
+  box-shadow: inset 0 7px 0 rgba(255, 255, 255, 0.18);
+}
+
+.dev-machine-sculpture.approach-cutaway::after {
+  display: block;
+  left: 35px;
+  top: 28px;
+  z-index: 1;
+  width: 46px;
+  height: 28px;
+  border-top: 3px solid var(--accent);
+  border-bottom: 3px solid var(--accent);
+  opacity: 0.58;
+}
+
+.dev-machine-sculpture.approach-cutaway .dev-plinth {
+  left: 18px;
+  right: 18px;
+  bottom: 7px;
+  height: 18px;
+  border-radius: 8px;
+  background: repeating-linear-gradient(90deg, var(--panel) 0 9px, var(--body-2) 9px 18px);
+  box-shadow: none;
+}
+
+.dev-machine-sculpture.approach-cutaway .part {
+  box-shadow: inset 0 4px 0 rgba(255, 255, 255, 0.22), 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+.dev-machine-sculpture.approach-cutaway .cabin,
+.dev-machine-sculpture.approach-cutaway .furnace,
+.dev-machine-sculpture.approach-cutaway .tank,
+.dev-machine-sculpture.approach-cutaway .rack,
+.dev-machine-sculpture.approach-cutaway .crate,
+.dev-machine-sculpture.approach-cutaway .tank-round,
+.dev-machine-sculpture.approach-cutaway .cell,
+.dev-machine-sculpture.approach-cutaway .hub,
+.dev-machine-sculpture.approach-cutaway .tower,
+.dev-machine-sculpture.approach-cutaway .mold,
+.dev-machine-sculpture.approach-cutaway .basin,
+.dev-machine-sculpture.approach-cutaway .track,
+.dev-machine-sculpture.approach-cutaway .well {
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.28) 0 47%, var(--body-2) 47% 100%);
+}
+
+.dev-machine-sculpture.approach-cutaway .arm,
+.dev-machine-sculpture.approach-cutaway .pipe,
+.dev-machine-sculpture.approach-cutaway .link,
+.dev-machine-sculpture.approach-cutaway .bar,
+.dev-machine-sculpture.approach-cutaway .terminal,
+.dev-machine-sculpture.approach-cutaway .pumpjack,
+.dev-machine-sculpture.approach-cutaway .boom,
+.dev-machine-sculpture.approach-cutaway .chute,
+.dev-machine-sculpture.approach-cutaway .side-pipe {
+  background: var(--accent);
+}
+
+.dev-machine-sculpture.approach-badge .dev-plinth {
+  left: 15px;
+  right: 15px;
+  bottom: 7px;
+  height: 72px;
+  border: 2px solid rgba(255, 255, 255, 0.76);
+  border-radius: 0;
+  background:
+    radial-gradient(circle at 50% 42%, rgba(255, 255, 255, 0.12), transparent 46%),
+    linear-gradient(180deg, var(--body), var(--body-2));
+  box-shadow: 0 10px 18px rgba(0, 0, 0, 0.2), inset 0 0 0 5px rgba(255, 255, 255, 0.06);
+  clip-path: polygon(25% 3%, 75% 3%, 100% 50%, 75% 97%, 25% 97%, 0 50%);
+}
+
+.dev-machine-sculpture.approach-badge::after {
+  display: block;
+  left: 30px;
+  top: 18px;
+  z-index: 1;
+  width: 56px;
+  height: 56px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 50%;
+}
+
+.dev-machine-sculpture.approach-badge .part {
+  border-color: rgba(255, 255, 255, 0.84);
+  background: var(--accent);
+  box-shadow: none;
+}
+
+.dev-machine-sculpture.approach-badge .cabin,
+.dev-machine-sculpture.approach-badge .furnace,
+.dev-machine-sculpture.approach-badge .tank,
+.dev-machine-sculpture.approach-badge .rack,
+.dev-machine-sculpture.approach-badge .crate,
+.dev-machine-sculpture.approach-badge .tank-round,
+.dev-machine-sculpture.approach-badge .cell,
+.dev-machine-sculpture.approach-badge .hub,
+.dev-machine-sculpture.approach-badge .hex-core,
+.dev-machine-sculpture.approach-badge .tower,
+.dev-machine-sculpture.approach-badge .mold,
+.dev-machine-sculpture.approach-badge .basin,
+.dev-machine-sculpture.approach-badge .track,
+.dev-machine-sculpture.approach-badge .well {
+  border-width: 3px;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.dev-machine-sculpture.approach-badge .arm,
+.dev-machine-sculpture.approach-badge .pipe,
+.dev-machine-sculpture.approach-badge .link,
+.dev-machine-sculpture.approach-badge .bar,
+.dev-machine-sculpture.approach-badge .terminal,
+.dev-machine-sculpture.approach-badge .pumpjack,
+.dev-machine-sculpture.approach-badge .boom,
+.dev-machine-sculpture.approach-badge .chute,
+.dev-machine-sculpture.approach-badge .side-pipe,
+.dev-machine-sculpture.approach-badge .mast,
+.dev-machine-sculpture.approach-badge .chimney,
+.dev-machine-sculpture.approach-badge .steam-pipe {
+  border: 0;
+  background: var(--light);
+}
+
+.dev-machine-card.approach-atelier,
+.dev-machine-card.approach-modular,
+.dev-machine-card.approach-blueprint,
+.dev-machine-card.approach-cutaway,
+.dev-machine-card.approach-badge {
+  background: rgba(255, 250, 242, 0.58);
+}
+
+.dev-machine-card.approach-blueprint b,
+.dev-machine-card.approach-blueprint span,
+.dev-machine-card.approach-badge b,
+.dev-machine-card.approach-badge span {
+  color: var(--ink);
+}
+
+.dev-machine-card.approach-atelier .dev-machine-stage,
+.dev-machine-card.approach-modular .dev-machine-stage,
+.dev-machine-card.approach-blueprint .dev-machine-stage,
+.dev-machine-card.approach-cutaway .dev-machine-stage,
+.dev-machine-card.approach-badge .dev-machine-stage {
+  background:
+    radial-gradient(circle at 50% 36%, rgba(255, 255, 255, 0.42), transparent 48%),
+    rgba(255, 250, 242, 0.34);
+}
+
+button.dev-machine-card:hover {
+  border-color: rgba(47, 56, 69, 0.34);
+  background: rgba(255, 250, 242, 0.82);
+  transform: translateY(-1px);
+}
+
+button.dev-machine-card:focus-visible {
+  outline: 3px solid rgba(117, 216, 234, 0.54);
+  outline-offset: 2px;
+}
+
+.dev-machine-card.selected {
+  border-color: #2f3845;
+  background: rgba(255, 244, 216, 0.96);
+  box-shadow: 0 0 0 3px rgba(117, 216, 234, 0.22), 0 10px 22px rgba(44, 37, 29, 0.12);
+}
+
+.dev-machine-card.selected .dev-machine-stage {
+  background:
+    radial-gradient(circle at 50% 36%, rgba(117, 216, 234, 0.26), transparent 46%),
+    rgba(255, 250, 242, 0.68);
+}
+
+.dev-machine-card.selected b::after {
+  content: 'Selected';
+  display: inline-block;
+  margin-left: 7px;
+  padding: 2px 5px;
+  border-radius: 999px;
+  background: #2f3845;
+  color: #fff;
+  font-family: var(--font-mono);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  vertical-align: 2px;
+}
+
+.dev-machine-sculpture.sketch-machine {
+  --body: #b98555;
+  --body-2: #76513a;
+  --edge: #4d3528;
+  --panel: #303741;
+  --light: #ffe4a2;
+  filter: none;
+}
+
+.dev-machine-sculpture.sketch-machine::before,
+.dev-machine-sculpture.sketch-machine::after {
+  display: none;
+}
+
+.dev-machine-sculpture.sketch-machine .dev-plinth {
+  left: 18px;
+  right: 18px;
+  bottom: 8px;
+  height: 15px;
+  border: 2px solid rgba(77, 53, 40, 0.5);
+  border-radius: 999px;
+  background: rgba(112, 82, 62, 0.24);
+  box-shadow: none;
+  clip-path: none;
+}
+
+.dev-machine-sculpture.sketch-machine .part.sketch {
+  left: var(--x);
+  top: var(--y);
+  z-index: 3;
+  width: var(--w);
+  height: var(--h);
+  border: var(--bw, 2px) solid var(--stroke, var(--edge));
+  border-radius: var(--radius, 6px);
+  background: var(--fill, linear-gradient(180deg, var(--body), var(--body-2)));
+  box-shadow: inset 0 4px 0 rgba(255, 255, 255, 0.16);
+  opacity: var(--alpha, 1);
+  transform: rotate(var(--rot, 0deg));
+  transform-origin: var(--origin, center);
+  clip-path: none;
+}
+
+.dev-machine-sculpture.sketch-machine .tone-body { --fill: linear-gradient(180deg, var(--body), var(--body-2)); }
+.dev-machine-sculpture.sketch-machine .tone-body2 { --fill: var(--body-2); }
+.dev-machine-sculpture.sketch-machine .tone-panel { --fill: var(--panel); --stroke: var(--panel); }
+.dev-machine-sculpture.sketch-machine .tone-accent { --fill: var(--accent); --stroke: var(--accent); }
+.dev-machine-sculpture.sketch-machine .tone-light { --fill: var(--light); --stroke: #d7a145; }
+.dev-machine-sculpture.sketch-machine .tone-glass { --fill: rgba(184, 244, 255, 0.42); --stroke: rgba(73, 98, 115, 0.72); }
+.dev-machine-sculpture.sketch-machine .tone-dark { --fill: #2f3845; }
+.dev-machine-sculpture.sketch-machine .tone-water { --fill: #77cde8; --stroke: #4a9bc2; }
+.dev-machine-sculpture.sketch-machine .tone-smoke { --fill: rgba(214, 224, 229, 0.72); --stroke: rgba(116, 128, 134, 0.58); }
+
+.dev-machine-sculpture.sketch-machine .sketch-pill,
+.dev-machine-sculpture.sketch-machine .sketch-beam {
+  border-radius: 999px;
+}
+
+.dev-machine-sculpture.sketch-machine .sketch-beam {
+  --bw: 0px;
+  box-shadow: none;
+}
+
+.dev-machine-sculpture.sketch-machine .sketch-disc,
+.dev-machine-sculpture.sketch-machine .sketch-ring {
+  border-radius: 50%;
+}
+
+.dev-machine-sculpture.sketch-machine .sketch-ring,
+.dev-machine-sculpture.sketch-machine .sketch-arc {
+  background: transparent;
+  box-shadow: none;
+}
+
+.dev-machine-sculpture.sketch-machine .sketch-tri {
+  --bw: 0px;
+  border-radius: 0;
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+
+.dev-machine-sculpture.sketch-machine .sketch-hex {
+  border-radius: 0;
+  clip-path: polygon(25% 4%, 75% 4%, 100% 50%, 75% 96%, 25% 96%, 0 50%);
+}
+
+.dev-machine-sculpture.sketch-machine .sketch-diamond {
+  --bw: 0px;
+  border-radius: 0;
+  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+}
+
+.dev-machine-sculpture.sketch-machine .sketch-drop {
+  border-radius: 50% 50% 50% 10%;
+  transform: rotate(calc(var(--rot, 0deg) + 45deg));
+}
+
+.dev-machine-sculpture.sketch-machine .sketch-spark {
+  --bw: 0px;
+  border-radius: 0;
+  clip-path: polygon(45% 0, 66% 35%, 100% 35%, 56% 100%, 61% 55%, 26% 55%);
+}
+
+.dev-machine-sculpture.sketch-machine .sketch-arc {
+  border-right-color: transparent;
+  border-bottom-color: transparent;
+  border-left-color: transparent;
+  border-radius: 50%;
+}
+
+.dev-machine-sculpture.sketch-machine .sketch-window {
+  box-shadow: inset 0 0 12px rgba(255, 255, 255, 0.32);
+}
 
 @keyframes dev-machine-bob {
   0%, 100% { transform: translateY(1px); }
@@ -2422,6 +3075,11 @@ button.slot-chip {
 .hud-status b { color: var(--ink); }
 
 @media (max-width: 980px) {
+  .main-menu-card { padding: 22px; }
+  .dev-approach-board { grid-template-columns: 1fr; }
+  .dev-selection-header { align-items: stretch; flex-direction: column; }
+  .dev-selection-actions { justify-content: flex-start; }
+
   #game { inset: 96px 0 238px 0; }
 
   #hud {
