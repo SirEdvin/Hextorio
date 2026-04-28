@@ -116,6 +116,8 @@ interface HudCallbacks {
   crankManualGenerator(): void;
   pageChanged(page: HudPage): void;
   setQolSetting(setting: keyof QolSettings, enabled: boolean): void;
+  saveGame(): void;
+  loadGame(): void;
 }
 
 export type HudPage = 'world' | 'crafting' | 'logistics' | 'qol';
@@ -246,6 +248,8 @@ export class HudController {
         if (isQolSetting(setting)) this.callbacks.setQolSetting(setting, input.checked);
       });
     });
+    this.root.querySelector<HTMLButtonElement>('[data-save-game]')?.addEventListener('click', () => this.callbacks.saveGame());
+    this.root.querySelector<HTMLButtonElement>('[data-load-game]')?.addEventListener('click', () => this.callbacks.loadGame());
     this.applyRecipeSearch();
 
     if (restoreRecipeSearch) {
@@ -475,6 +479,8 @@ export class HudController {
           <span class="resource"><i class="resource-dot mesh"></i>Machines <b>${state.placementsCount} placed</b></span>
         </div>
         <span class="build-readout"><b>${escapeHtml(build)}</b></span>
+        <button class="hud-button" data-save-game type="button">Save</button>
+        <button class="hud-button" data-load-game type="button">Load</button>
         <button class="hud-button" data-center-camera type="button">Center</button>
         ${state.buildMachineId ? '<button class="hud-button warm" data-cancel-build type="button">Cancel build</button>' : ''}
       </header>

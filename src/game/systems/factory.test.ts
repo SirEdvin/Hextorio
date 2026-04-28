@@ -299,3 +299,31 @@ describe('FactorySimulation controller-backed storage', () => {
     expect(simulation.getInventoryCount('Mesh Controller', [])).toBe(0);
   });
 });
+
+describe('FactorySimulation serialization', () => {
+  it('restores inventory, craft queue, and machine hatch buffers', () => {
+    const { simulation, placement, slots, slotsByKey, state } = createMachine('bender', [
+      ['S', 0, 'item_out'],
+    ]);
+    const controller: MachinePlacement = { q: 1, r: 0, machineId: 'controller' };
+    const allSlotsByKey = new Map(slotsByKey);
+    allSlotsByKey.set(hexKey(controller), slotsForMachine('controller'));
+    store(hatch(state, 'S'), 'Copper Plate', 2);
+    expect(simulation.storeInventoryItem('Iron Ore', [controller], 3)).toBe(true);
+    expect(simulation.storeInventoryItem('Copper Ingot', [controller], 4)).toBe(true);
+    expect(simulation.storeInventoryItem('Tin Ingot', [controller], 2)).toBe(true);
+    expect(simulation.startManualRecipe('bronze_ingot', [controller])).toContain('Queued');
+
+    const restored = new FactorySimulation();
+    restored.restore(simulation.serialize());
+    const restoredState = restored.getMachineState(placement, slots);
+    const restoredOutput = restoredState.hatches.find((candidate) => candidate.edgeId === 'S' && candidate.slotIndex === 0);
+    const snapshot = restored.getSnapshot([controller, placement], allSlotsByKey, []);
+
+    expect(restored.getInventoryCount('Iron Ore', [controller])).toBe(3);
+    expect(restoredOutput?.content).toBe('Copper Plate');
+    expect(restoredOutput?.stored).toBe(2);
+    expect(snapshot.manualCraftQueue[0].recipeId).toBe('bronze_ingot');
+    expect(new Map(snapshot.reservedInventory).get('Copper Ingot')).toBe(3);
+  });
+});

@@ -90,6 +90,32 @@ export interface FactoryStepResult {
   pipeFlows: PipeFlowSnapshot[];
 }
 
+export interface SerializedManualCraftJob extends ManualCraftJob {
+  inputs: Inventory;
+  outputs: Inventory;
+}
+
+export interface SerializedMachineRuntimeState {
+  machineId: MachinePlacement['machineId'];
+  workSeconds: number;
+  active: boolean;
+  status: string;
+  hatches: Record<string, HatchStateSnapshot>;
+  internalBuffer: Inventory;
+  internalEnergy: number;
+  cachedRecipeId: string | null;
+}
+
+export interface SerializedFactorySimulation {
+  version: 1;
+  tick: number;
+  nextCraftJobId: number;
+  inventory: Inventory;
+  reservedInventory: Inventory;
+  manualCraftQueue: SerializedManualCraftJob[];
+  machineStates: [string, SerializedMachineRuntimeState][];
+}
+
 export interface PipeFlowSnapshot {
   pipeItem: string;
   medium: 'item' | 'fluid';
@@ -267,6 +293,63 @@ export class FactorySimulation {
     this.updatePowerTotals();
 
     return { events: events.slice(0, 4), running: this.runningLastTick, pipeFlows };
+  }
+
+  serialize(): SerializedFactorySimulation {
+    return {
+      version: 1,
+      tick: this.tick,
+      nextCraftJobId: this.nextCraftJobId,
+      inventory: { ...this.inventory },
+      reservedInventory: { ...this.reservedInventory },
+      manualCraftQueue: this.manualCraftQueue.map((job) => ({
+        ...job,
+        inputs: { ...job.inputs },
+        outputs: { ...job.outputs },
+      })),
+      machineStates: [...this.machineStates.entries()].map(([key, state]) => [key, {
+        machineId: state.machineId,
+        workSeconds: state.workSeconds,
+        active: state.active,
+        status: state.status,
+        hatches: Object.fromEntries(Object.entries(state.hatches).map(([id, hatch]) => [id, { ...hatch }])),
+        internalBuffer: { ...state.internalBuffer },
+        internalEnergy: state.internalEnergy,
+        cachedRecipeId: state.cachedRecipeId,
+      }]),
+    };
+  }
+
+  restore(data: SerializedFactorySimulation): void {
+    this.tick = Number.isFinite(data.tick) ? data.tick : 0;
+    this.runningLastTick = 0;
+    this.nextCraftJobId = Number.isFinite(data.nextCraftJobId) ? data.nextCraftJobId : 1;
+    replaceInventory(this.inventory, data.inventory);
+    replaceInventory(this.reservedInventory, data.reservedInventory);
+    this.manualCraftQueue.splice(0, this.manualCraftQueue.length, ...(data.manualCraftQueue ?? []).map((job) => ({
+      id: job.id,
+      recipeId: job.recipeId,
+      name: job.name,
+      remainingSeconds: job.remainingSeconds,
+      totalSeconds: job.totalSeconds,
+      waiting: job.waiting,
+      started: job.started,
+      inputs: { ...job.inputs },
+      outputs: { ...job.outputs },
+    })));
+    this.machineStates.clear();
+    (data.machineStates ?? []).forEach(([key, state]) => {
+      this.machineStates.set(key, {
+        machineId: state.machineId,
+        workSeconds: state.workSeconds ?? 0,
+        active: false,
+        status: state.status ?? 'Idle',
+        hatches: Object.fromEntries(Object.entries(state.hatches ?? {}).map(([id, hatch]) => [id, { ...hatch }])),
+        internalBuffer: { ...state.internalBuffer },
+        internalEnergy: state.internalEnergy ?? 0,
+        cachedRecipeId: state.cachedRecipeId ?? null,
+      });
+    });
   }
 
   mineItem(item: string, amount = 1): void {
@@ -1499,6 +1582,11 @@ function addInventory(target: Inventory, source: Inventory | undefined): void {
   Object.entries(source).forEach(([item, amount]) => {
     target[item] = (target[item] ?? 0) + amount;
   });
+}
+
+function replaceInventory(target: Inventory, source: Inventory | undefined): void {
+  Object.keys(target).forEach((item) => delete target[item]);
+  addInventory(target, source);
 }
 
 function hasHatch(slots: SlotGrid | undefined, hatchType: HatchTypeId): boolean {

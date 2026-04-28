@@ -29,7 +29,7 @@ import {
   type PipeLink,
   type SlotGrid,
 } from '../data';
-import { FactorySimulation, type PipeFlowSnapshot } from '../systems/factory';
+import { FactorySimulation, type PipeFlowSnapshot, type SerializedFactorySimulation } from '../systems/factory';
 import { hexCorners, hexKey, hexToPixel, isoProject } from '../hex';
 import { drawDeposit, drawHexSelection, drawHexTile, drawMachine, WORLD_HEX_SIZE, WORLD_TILT } from '../rendering/worldRenderer';
 import { HudController, type ConnectionMode, type HudPage, type LogisticsSummary, type QolSettings } from '../../ui/hud';
@@ -97,10 +97,25 @@ interface RecentPipeFlow extends PipeFlowSnapshot {
 
 const TERRAIN_CHUNK_SIZE = 12;
 const MAX_TERRAIN_CHUNK_TEXTURES = 160;
+const GAME_SAVE_STORAGE_KEY = 'hextorio:save:v1';
+const GAME_SAVE_VERSION = 1;
 const QOL_SETTINGS_STORAGE_KEY = 'hextorio:qol-settings';
 const DEFAULT_QOL_SETTINGS: QolSettings = {
   autoInstallHatches: true,
 };
+
+interface GameSaveData {
+  version: typeof GAME_SAVE_VERSION;
+  savedAt: string;
+  placements: MachinePlacement[];
+  slotsByKey: [string, SlotGrid][];
+  energyLinks: EnergyLink[];
+  pipeLinks: PipeLink[];
+  selectedKey: string | null;
+  camera: { scrollX: number; scrollY: number; zoom: number };
+  qolSettings: QolSettings;
+  simulation: SerializedFactorySimulation;
+}
 
 const AUTO_HATCH_EDGE_PREFERENCES: Partial<Record<HatchTypeId, EdgeId[]>> = {
   energy_in: ['N', 'NW', 'NE', 'SE', 'SW', 'S'],
@@ -150,11 +165,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.placements = INITIAL_PLACEMENTS.map((placement) => ({ ...placement }));
-    this.slotsByKey.clear();
-    this.energyLinks = [];
-    this.pipeLinks = [];
-    this.placements.forEach((placement) => this.slotsByKey.set(hexKey(placement), slotsForMachine(placement.machineId)));
+    this.startNewGameState();
 
     const hudRoot = document.getElementById('hud');
     if (!hudRoot) throw new Error('Missing #hud element.');
@@ -182,12 +193,21 @@ export class GameScene extends Phaser.Scene {
       crankManualGenerator: () => this.crankManualGenerator(),
       pageChanged: (page) => this.setHudPage(page),
       setQolSetting: (setting, enabled) => this.setQolSetting(setting, enabled),
+      saveGame: () => this.saveGame(),
+      loadGame: () => this.loadGame(),
     });
 
     this.input.mouse?.disableContextMenu();
     this.setupCameraControls();
     this.setCameraBounds();
-    this.centerCamera(false);
+    const loadedSave = readGameSave();
+    if (loadedSave) {
+      this.applySaveData(loadedSave);
+      this.lastMessage = `Loaded autosave from ${formatSavedAt(loadedSave.savedAt)}.`;
+      this.renderWorld();
+    } else {
+      this.centerCamera(false);
+    }
     this.publishHudState();
 
     this.time.addEvent({
@@ -199,6 +219,7 @@ export class GameScene extends Phaser.Scene {
         if (result.events.length > 0) this.lastMessage = result.events[0];
         this.renderWorld();
         this.publishHudState();
+        this.writeGameSave(false);
       },
     });
   }
@@ -207,6 +228,105 @@ export class GameScene extends Phaser.Scene {
     if (time < this.nextPipeAnimationRender || (!this.hasPlacedPipes() && this.recentPipeFlows.length === 0 && !this.hasActiveTurbine())) return;
     this.nextPipeAnimationRender = time + 120;
     this.renderWorld();
+  }
+
+  private startNewGameState(): void {
+    this.simulation = new FactorySimulation();
+    this.placements = INITIAL_PLACEMENTS.map((placement) => ({ ...placement }));
+    this.slotsByKey = new Map();
+    this.energyLinks = [];
+    this.pipeLinks = [];
+    this.selectedKey = '0,0';
+    this.buildMachineId = null;
+    this.buildPreviewKey = null;
+    this.draggingBuild = false;
+    this.connectionMode = 'none';
+    this.selectedConnectorItem = null;
+    this.connectionSourceKey = null;
+    this.hatchPreview = null;
+    this.hatchDragType = null;
+    this.connectionDragSource = null;
+    this.connectionDragPoint = null;
+    this.recentPipeFlows = [];
+    this.nextPipeFlowId = 1;
+    this.placements.forEach((placement) => this.slotsByKey.set(hexKey(placement), slotsForMachine(placement.machineId)));
+  }
+
+  private saveGame(): void {
+    const saved = this.writeGameSave(true);
+    this.lastMessage = saved ? 'Game saved.' : 'Save failed. Browser storage may be unavailable.';
+    this.publishHudState();
+  }
+
+  private loadGame(): void {
+    const save = readGameSave();
+    if (!save) {
+      this.lastMessage = 'No saved game found.';
+      this.publishHudState();
+      return;
+    }
+
+    this.applySaveData(save);
+    this.lastMessage = `Loaded saved game from ${formatSavedAt(save.savedAt)}.`;
+    this.renderWorld();
+    this.publishHudState();
+  }
+
+  private writeGameSave(manual: boolean): boolean {
+    try {
+      if (!globalThis.localStorage) return !manual;
+      globalThis.localStorage.setItem(GAME_SAVE_STORAGE_KEY, JSON.stringify(this.createSaveData()));
+      return true;
+    } catch {
+      return !manual;
+    }
+  }
+
+  private createSaveData(): GameSaveData {
+    const camera = this.cameras.main;
+    return {
+      version: GAME_SAVE_VERSION,
+      savedAt: new Date().toISOString(),
+      placements: this.placements.map((placement) => ({ ...placement })),
+      slotsByKey: [...this.slotsByKey.entries()].map(([key, slots]) => [key, cloneSlots(slots)]),
+      energyLinks: this.energyLinks.map(cloneEnergyLink),
+      pipeLinks: this.pipeLinks.map((link) => ({ ...cloneEnergyLink(link), pipeItem: link.pipeItem })),
+      selectedKey: this.selectedKey,
+      camera: { scrollX: camera.scrollX, scrollY: camera.scrollY, zoom: camera.zoom },
+      qolSettings: { ...this.qolSettings },
+      simulation: this.simulation.serialize(),
+    };
+  }
+
+  private applySaveData(save: GameSaveData): void {
+    this.simulation = new FactorySimulation();
+    this.simulation.restore(save.simulation);
+    this.placements = save.placements.map((placement) => ({ ...placement }));
+    this.slotsByKey = new Map(save.slotsByKey.map(([key, slots]) => [key, cloneSlots(slots)]));
+    this.placements.forEach((placement) => {
+      const key = hexKey(placement);
+      if (!this.slotsByKey.has(key)) this.slotsByKey.set(key, slotsForMachine(placement.machineId));
+    });
+    this.energyLinks = save.energyLinks.map(cloneEnergyLink);
+    this.pipeLinks = save.pipeLinks.map((link) => ({ ...cloneEnergyLink(link), pipeItem: link.pipeItem }));
+    this.selectedKey = save.selectedKey;
+    this.buildMachineId = null;
+    this.buildPreviewKey = null;
+    this.draggingBuild = false;
+    this.connectionMode = 'none';
+    this.selectedConnectorItem = null;
+    this.connectionSourceKey = null;
+    this.hatchPreview = null;
+    this.hatchDragType = null;
+    this.connectionDragSource = null;
+    this.connectionDragPoint = null;
+    this.recentPipeFlows = [];
+    this.qolSettings = { autoInstallHatches: save.qolSettings.autoInstallHatches ?? DEFAULT_QOL_SETTINGS.autoInstallHatches };
+    saveQolSettings(this.qolSettings);
+
+    const camera = this.cameras.main;
+    camera.setZoom(save.camera.zoom);
+    camera.setScroll(save.camera.scrollX, save.camera.scrollY);
   }
 
   private renderWorld(): void {
@@ -1900,6 +2020,32 @@ function firstEmptySlotForHatch(slots: SlotGrid, hatchType: HatchTypeId): { edge
     if (slotIndex >= 0) return { edgeId, slotIndex };
   }
   return null;
+}
+
+function readGameSave(): GameSaveData | null {
+  try {
+    const raw = globalThis.localStorage?.getItem(GAME_SAVE_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as GameSaveData;
+    if (parsed.version !== GAME_SAVE_VERSION || !parsed.simulation) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function cloneEnergyLink<T extends EnergyLink>(link: T): T {
+  return {
+    ...link,
+    output: { ...link.output },
+    input: { ...link.input },
+  };
+}
+
+function formatSavedAt(savedAt: string): string {
+  const date = new Date(savedAt);
+  if (Number.isNaN(date.getTime())) return 'unknown time';
+  return date.toLocaleString();
 }
 
 function loadQolSettings(): QolSettings {
