@@ -78,6 +78,7 @@ export interface HudState {
   meshChannelsCapacity: number;
   storageSlotsUsed: number;
   storageSlotsCapacity: number;
+  storageOnline: boolean;
   tick: number;
   runningLastTick: number;
   placementsCount: number;
@@ -442,7 +443,7 @@ export class HudController {
     const powerText = shownPowerGrid
       ? `${Math.round(shownPowerGrid.stored)} / ${shownPowerGrid.capacity} EU (${shownPowerGrid.label})`
       : state.powerGrids.length > 1 ? `${state.powerGrids.length} separate grids` : 'no EU hatch buffers';
-    const storageText = `${state.inventory.length} workshop stacks`;
+    const storageText = state.storageOnline ? `${state.inventory.length} storage stacks` : 'controller offline';
     const build = state.connectionMode !== 'none'
       ? `${connectionModeLabel(state.connectionMode)} overlay${state.selectedConnectorItem ? `: ${state.selectedConnectorItem}` : ''}`
       : state.buildMachineId ? `Placing ${MACHINES[state.buildMachineId].name}` : 'Drag buildings from Build';
@@ -470,7 +471,7 @@ export class HudController {
         <div class="topbar-spacer"></div>
         <div class="resource-strip">
           <span class="resource"><i class="resource-dot power"></i>Local Power <b>${escapeHtml(powerText)}</b><em style="--value:${powerPercent}%"></em></span>
-          <span class="resource"><i class="resource-dot storage"></i>Workshop <b>${escapeHtml(storageText)}</b></span>
+          <span class="resource"><i class="resource-dot storage"></i>Storage <b>${escapeHtml(storageText)}</b></span>
           <span class="resource"><i class="resource-dot mesh"></i>Machines <b>${state.placementsCount} placed</b></span>
         </div>
         <span class="build-readout"><b>${escapeHtml(build)}</b></span>
@@ -568,7 +569,7 @@ export class HudController {
         <div class="page-title">
           <div>
             <h2>Manual Crafting</h2>
-            <p>Tier 0 recipes craft slowly by hand and output into the workshop cache. Installed hatches hold machine items, fluids, and EU.</p>
+            <p>Tier 0 recipes craft slowly by hand and output into active controller storage. Installed hatches hold machine items, fluids, and EU.</p>
           </div>
           <span>${state.manualCraftQueue.length} queued</span>
         </div>
@@ -701,7 +702,7 @@ export class HudController {
     const suggestions = [
       ['Auto-select connector', 'After installing hatches, pick the best cable or pipe tool for the active overlay.'],
       ['Return-safe highlight', 'Warn on the world before returning a machine that still has buffers or live links.'],
-      ['One-click collect outputs', 'Collect all item output hatches from all machines into the workshop cache.'],
+      ['One-click collect outputs', 'Collect all item output hatches from all machines into active controller storage.'],
       ['Placement ghost hints', 'Show required deposit, water, and hatch needs directly on the build ghost.'],
     ].map(([title, body]) => `<article class="qol-suggestion"><b>${escapeHtml(title)}</b><p>${escapeHtml(body)}</p></article>`).join('');
 
@@ -718,7 +719,7 @@ export class HudController {
           <article class="qol-setting-card primary">
             <label class="qol-toggle">
               <input data-qol-setting="autoInstallHatches" type="checkbox" ${autoChecked} />
-              <span><b>Auto-install sensible hatches on placement</b><em>Consumes hatch items from workshop storage</em></span>
+              <span><b>Auto-install sensible hatches on placement</b><em>Consumes hatch items from controller storage</em></span>
             </label>
             <p>New machines get the best currently available hatch item for each sensible role. If a hatch item is missing, the machine is still placed and the missing hatch is reported.</p>
             <div class="qol-plan-list">${hatchPlanRows}</div>
@@ -792,7 +793,7 @@ export class HudController {
         ${machineState ? this.renderLocalMachineState(machineState) : ''}
         ${machine.id === 'manual_generator' ? `<button class="hud-action" data-crank-generator type="button" ${workSeconds >= 60 ? 'disabled' : ''}>Crank generator (${workSeconds}s / 60s buffered)</button>` : ''}
         ${hasCollectableOutput ? '<button class="hud-action secondary" data-collect-machine-buffer type="button">Collect item output hatches</button>' : ''}
-        ${buildItem ? `<button class="hud-action secondary" data-return-building type="button">Return ${escapeHtml(buildItem)} to workshop</button>` : ''}
+        ${buildItem ? `<button class="hud-action secondary" data-return-building type="button">Return ${escapeHtml(buildItem)} to storage</button>` : ''}
         <div class="metric-row"><span>${fixedHatches ? 'Fixed Hatches' : 'Hatches'}</span><b>${fixedHatches ? `${hatchCount} built-in` : `${hatchCount} / 18 installed`}</b></div>
         <div class="slot-list">${this.renderSlots(slots, !fixedHatches)}</div>
         ${fixedHatches ? '' : this.renderHatchHelp(state)}
@@ -971,7 +972,7 @@ export class HudController {
     return `
       <footer class="hud-status">
         <span>objective <b>${state.objectiveComplete ? 'low circuit complete' : 'craft low-level circuit'}</b></span>
-        <span>workshop <b>${state.inventory.length} stacks</b></span>
+        <span>storage <b>${state.storageOnline ? `${state.inventory.length} stacks` : 'controller offline'}</b></span>
         <span>${escapeHtml(state.message)}</span>
       </footer>
     `;

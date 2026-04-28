@@ -578,7 +578,7 @@ export class GameScene extends Phaser.Scene {
 
   private startBuildDrag(machineId: MachineId, clientX: number, clientY: number): void {
     const buildItem = BUILD_ITEM_BY_MACHINE_ID[machineId];
-    if (buildItem && this.simulation.getInventoryCount(buildItem) <= 0) {
+    if (buildItem && this.simulation.getInventoryCount(buildItem, this.placements) <= 0) {
       this.lastMessage = `Craft ${buildItem} before placing it.`;
       this.publishHudState();
       return;
@@ -661,7 +661,7 @@ export class GameScene extends Phaser.Scene {
     }
 
     const buildItem = BUILD_ITEM_BY_MACHINE_ID[machineId];
-    if (buildItem && !this.simulation.consumeInventoryItem(buildItem)) {
+    if (buildItem && !this.simulation.consumeInventoryItem(buildItem, this.placements)) {
       this.lastMessage = `Craft ${buildItem} before placing it.`;
       this.buildMachineId = null;
       this.publishHudState();
@@ -691,7 +691,7 @@ export class GameScene extends Phaser.Scene {
       const target = firstEmptySlotForHatch(slots, hatchType);
       if (!target) return;
       const hatchItem = HATCH_ITEM_BY_TYPE[hatchType];
-      if (!hatchItem || !this.simulation.consumeInventoryItem(hatchItem)) {
+      if (!hatchItem || !this.simulation.consumeInventoryItem(hatchItem, this.placements)) {
         missing.add(hatchItem ?? HATCH_TYPES[hatchType].name);
         return;
       }
@@ -718,7 +718,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private startManualCraft(recipeId: string): void {
-    this.lastMessage = this.simulation.startManualRecipe(recipeId);
+    this.lastMessage = this.simulation.startManualRecipe(recipeId, this.placements);
     this.publishHudState();
   }
 
@@ -775,7 +775,7 @@ export class GameScene extends Phaser.Scene {
     }
 
     const hatchItem = HATCH_ITEM_BY_TYPE[hatchType];
-    if (!hatchItem || !this.simulation.consumeInventoryItem(hatchItem)) {
+    if (!hatchItem || !this.simulation.consumeInventoryItem(hatchItem, this.placements)) {
       this.lastMessage = `Craft ${hatchItem ?? HATCH_TYPES[hatchType].name} first.`;
       this.publishHudState();
       return;
@@ -912,7 +912,11 @@ export class GameScene extends Phaser.Scene {
     }
 
     const hatchItem = HATCH_ITEM_BY_TYPE[hatchType];
-    if (hatchItem) this.simulation.storeInventoryItem(hatchItem, this.placements);
+    if (hatchItem && !this.simulation.storeInventoryItem(hatchItem, this.placements)) {
+      this.lastMessage = `Place a Mesh Controller before removing ${HATCH_TYPES[hatchType].name}.`;
+      this.publishHudState();
+      return;
+    }
     slots[edgeId][slotIndex] = 'empty';
     this.lastMessage = `Removed ${HATCH_TYPES[hatchType].name} from ${edgeId}${slotIndex + 1}.`;
     this.renderWorld();
@@ -921,7 +925,7 @@ export class GameScene extends Phaser.Scene {
 
   private collectMachineBuffer(): void {
     if (!this.selectedKey) return;
-    this.lastMessage = this.simulation.collectMachineBuffer(this.selectedKey);
+    this.lastMessage = this.simulation.collectMachineBuffer(this.selectedKey, this.placements);
     this.publishHudState();
   }
 
@@ -946,8 +950,8 @@ export class GameScene extends Phaser.Scene {
     if (depositDef.kind === 'fluid') {
       this.lastMessage = `${depositDef.name} requires a pump.`;
     } else {
-      this.simulation.mineItem(depositDef.item, 1);
-      this.lastMessage = `Mined 1 ${depositDef.item} into the workshop cache.`;
+      if (this.simulation.storeInventoryItem(depositDef.item, this.placements, 1)) this.lastMessage = `Mined 1 ${depositDef.item} into controller storage.`;
+      else this.lastMessage = 'Place a Mesh Controller before mining into storage.';
     }
 
     this.publishHudState();
@@ -986,7 +990,7 @@ export class GameScene extends Phaser.Scene {
     }
 
     if (!this.simulation.storeInventoryItem(buildItem, this.placements)) {
-      this.lastMessage = `Not enough workshop cache space for ${buildItem}.`;
+      this.lastMessage = `No active controller storage for ${buildItem}.`;
       this.publishHudState();
       return;
     }
@@ -1008,7 +1012,7 @@ export class GameScene extends Phaser.Scene {
     this.placements.splice(placementIndex, 1);
     this.slotsByKey.delete(this.selectedKey);
     if (this.connectionSourceKey === this.selectedKey) this.connectionSourceKey = null;
-    this.lastMessage = `Returned ${buildItem}${refundedHatches > 0 ? ` and ${refundedHatches} hatches` : ''}${removedConnections > 0 ? `; removed ${removedConnections} connection${removedConnections === 1 ? '' : 's'}` : ''} to the workshop cache.`;
+    this.lastMessage = `Returned ${buildItem}${refundedHatches > 0 ? ` and ${refundedHatches} hatches` : ''}${removedConnections > 0 ? `; removed ${removedConnections} connection${removedConnections === 1 ? '' : 's'}` : ''} to controller storage.`;
     this.renderWorld();
     this.publishHudState();
   }
@@ -1267,7 +1271,7 @@ export class GameScene extends Phaser.Scene {
     this.connectionSourceKey = null;
     if (mode === 'none') this.selectedConnectorItem = null;
     if (mode === 'energy' && this.selectedConnectorItem !== LV_CABLE_ITEM) {
-      this.selectedConnectorItem = this.simulation.getInventoryCount(LV_CABLE_ITEM) > 0 ? LV_CABLE_ITEM : null;
+      this.selectedConnectorItem = this.simulation.getInventoryCount(LV_CABLE_ITEM, this.placements) > 0 ? LV_CABLE_ITEM : null;
     }
     const logisticsMedium = this.logisticsMediumForMode(mode);
     if (logisticsMedium && MATERIAL_BY_NAME[this.selectedConnectorItem ?? '']?.pipe?.medium !== logisticsMedium) {
@@ -1284,7 +1288,7 @@ export class GameScene extends Phaser.Scene {
 
   private selectConnector(item: string, mode: ConnectionMode): void {
     if (mode === 'none') return;
-    if (this.simulation.getInventoryCount(item) <= 0) {
+    if (this.simulation.getInventoryCount(item, this.placements) <= 0) {
       this.lastMessage = `Craft ${item} first.`;
       this.publishHudState();
       return;
@@ -1319,7 +1323,7 @@ export class GameScene extends Phaser.Scene {
 
   private firstPipeItemForMedium(medium: 'item' | 'fluid'): string | null {
     const entry = Object.keys(MATERIAL_BY_NAME)
-      .filter((item) => this.simulation.getInventoryCount(item) > 0 && MATERIAL_BY_NAME[item]?.pipe?.medium === medium)
+      .filter((item) => this.simulation.getInventoryCount(item, this.placements) > 0 && MATERIAL_BY_NAME[item]?.pipe?.medium === medium)
       .sort((a, b) => a.localeCompare(b))[0];
     return entry ?? null;
   }
@@ -1473,19 +1477,22 @@ export class GameScene extends Phaser.Scene {
       : this.pipeLinks.findIndex((candidate) => candidate.pipeItem === connectorItem && sameHatchLink(candidate, link));
 
     if (existingIndex >= 0) {
+      if (!this.simulation.storeInventoryItem(connectorItem, this.placements, 1)) {
+        this.lastMessage = `Place a Mesh Controller before removing ${connectorItem} links.`;
+        return false;
+      }
       if (mode === 'energy') this.energyLinks.splice(existingIndex, 1);
       else this.pipeLinks.splice(existingIndex, 1);
-      this.simulation.storeInventoryItem(connectorItem, this.placements, 1);
       this.lastMessage = `Removed direct ${connectorItem} link.`;
       return true;
     }
 
-    if (this.simulation.getInventoryCount(connectorItem) < 1) {
+    if (this.simulation.getInventoryCount(connectorItem, this.placements) < 1) {
       this.lastMessage = `Need 1 ${connectorItem} for that direct link.`;
       return false;
     }
 
-    this.simulation.consumeInventoryItem(connectorItem);
+    this.simulation.consumeInventoryItem(connectorItem, this.placements);
     if (mode === 'energy') this.energyLinks.push(link);
     else this.pipeLinks.push({ ...link, pipeItem: connectorItem });
     this.lastMessage = `Placed direct ${connectorItem} link.`;

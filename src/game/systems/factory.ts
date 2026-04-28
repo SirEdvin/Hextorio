@@ -32,6 +32,7 @@ export interface FactorySnapshot {
   meshChannelsCapacity: number;
   storageSlotsUsed: number;
   storageSlotsCapacity: number;
+  storageOnline: boolean;
   manualCraftQueue: ManualCraftJob[];
   manualCraftPlans: Record<string, ManualCraftPlanSummary>;
   activeNetworkName: string;
@@ -163,6 +164,7 @@ const STORAGE_CONTENT_TYPES = 5;
 const STORAGE_ITEM_CAPACITY = STORAGE_CONTENT_TYPES * LV_ITEM_HATCH_CAPACITY;
 const STORAGE_FLUID_CAPACITY = STORAGE_CONTENT_TYPES * LV_FLUID_HATCH_CAPACITY;
 const BATTERY_BUFFER_CAPACITY = 6 * LV_HATCH_ENERGY_CAPACITY;
+const STARTER_CONTROLLER_ITEM = 'Mesh Controller';
 
 export class FactorySimulation {
   private tick = 0;
@@ -232,7 +234,7 @@ export class FactorySimulation {
       events.push(`Manual generator produced ${stored} EU.`);
     });
 
-    const craftEvent = this.processManualCrafting();
+    const craftEvent = this.processManualCrafting(placements);
     if (craftEvent) events.push(craftEvent);
 
     placements.filter((placement) => placement.machineId === 'drill').forEach((placement) => {
@@ -268,12 +270,16 @@ export class FactorySimulation {
     this.produce({ [item]: amount });
   }
 
-  getInventoryCount(item: string): number {
-    return this.availableItemCount(item);
+  hasActiveStorageNetwork(placements: MachinePlacement[]): boolean {
+    return hasActiveStorageController(placements);
   }
 
-  consumeInventoryItem(item: string, amount = 1): boolean {
-    return this.consume({ [item]: amount });
+  getInventoryCount(item: string, placements: MachinePlacement[] = []): number {
+    return this.availableItemCount(item, placements);
+  }
+
+  consumeInventoryItem(item: string, placements: MachinePlacement[] = [], amount = 1): boolean {
+    return this.consume({ [item]: amount }, placements);
   }
 
   storeInventoryItem(item: string, placements: MachinePlacement[], amount = 1): boolean {
@@ -283,18 +289,17 @@ export class FactorySimulation {
   }
 
   canStoreInventoryItem(item: string, placements: MachinePlacement[]): boolean {
-    void item;
-    void placements;
-    return true;
+    return canAccessStoredItem(item, placements);
   }
 
-  startManualRecipe(recipeId: string): string {
+  startManualRecipe(recipeId: string, placements: MachinePlacement[] = []): string {
+    if (!this.hasActiveStorageNetwork(placements)) return 'Place a Mesh Controller before crafting from storage.';
     const recipe = MANUAL_RECIPE_BY_ID.get(recipeId);
     if (!recipe) return 'Unknown manual recipe.';
 
-    const plan = this.createManualCraftPlan(recipeId);
+    const plan = this.createManualCraftPlan(recipeId, placements);
     if (!plan) {
-      const summary = this.describeManualCraftPlan(recipeId);
+      const summary = this.describeManualCraftPlan(recipeId, placements);
       const missing = summary.missing.slice(0, 3).map(([item, amount]) => `${amount} ${item}`).join(', ');
       return missing ? `Missing raw materials for ${recipe.name}: ${missing}.` : `Missing ingredients for ${recipe.name}.`;
     }
@@ -329,7 +334,8 @@ export class FactorySimulation {
     return `Manual generator cranked: 32 EU/t for 10 seconds (${state.workSeconds}s buffered).`;
   }
 
-  collectMachineBuffer(machineKey: string): string {
+  collectMachineBuffer(machineKey: string, placements: MachinePlacement[] = []): string {
+    if (!this.hasActiveStorageNetwork(placements)) return 'Place a Mesh Controller before collecting machine outputs.';
     const state = this.machineStates.get(machineKey);
     if (!state) return 'Select a placed machine first.';
 
@@ -405,11 +411,12 @@ export class FactorySimulation {
     const powerTotals = this.computePowerTotals(placements, slotsByKey);
     const meshChannelsCapacity = this.computeMeshChannelsCapacity(placements);
     const meshChannelsUsed = meshChannelsCapacity === 0 ? 0 : Math.min(this.computeMeshChannelsUsed(placements), meshChannelsCapacity);
+    const storageOnline = this.hasActiveStorageNetwork(placements);
     const storageSlotsCapacity = this.computeStorageSlotsCapacity(placements);
 
     return {
       tick: this.tick,
-      inventory: Object.entries(this.availableInventory())
+      inventory: Object.entries(this.availableInventory(placements))
         .filter(([, value]) => value > 0)
         .sort(([a], [b]) => a.localeCompare(b)),
       reservedInventory: Object.entries(this.reservedInventory)
@@ -422,8 +429,9 @@ export class FactorySimulation {
       runningLastTick: this.runningLastTick,
       meshChannelsUsed,
       meshChannelsCapacity,
-      storageSlotsUsed: this.computeStorageSlotsUsed(),
+      storageSlotsUsed: this.computeStorageSlotsUsed(placements),
       storageSlotsCapacity,
+      storageOnline,
       manualCraftQueue: this.manualCraftQueue.map((job) => ({
         id: job.id,
         recipeId: job.recipeId,
@@ -433,16 +441,17 @@ export class FactorySimulation {
         waiting: !job.started && !this.hasReservedInputs(job.inputs),
         started: job.started,
       })),
-      manualCraftPlans: this.describeManualCraftPlans(),
-      activeNetworkName: storageSlotsCapacity > 0 ? 'Workshop cache' : 'No global storage',
+      manualCraftPlans: this.describeManualCraftPlans(placements),
+      activeNetworkName: storageOnline ? 'Mesh Controller storage' : 'No active storage controller',
       manualGeneratorSeconds: 0,
       objectiveComplete: (this.inventory['Low-Level Circuit'] ?? 0) > 0,
     };
   }
 
-  private processManualCrafting(): string | null {
+  private processManualCrafting(placements: MachinePlacement[]): string | null {
     const job = this.manualCraftQueue[0];
     if (!job) return null;
+    if (!this.hasActiveStorageNetwork(placements)) return `Manual crafting paused until a Mesh Controller is active.`;
 
     if (!job.started) {
       if (!this.consumeReserved(job.inputs)) {
@@ -461,28 +470,29 @@ export class FactorySimulation {
     return `Completed ${job.name}.`;
   }
 
-  private describeManualCraftPlans(): Record<string, ManualCraftPlanSummary> {
-    return Object.fromEntries(MANUAL_RECIPES.map((recipe) => [recipe.id, this.describeManualCraftPlan(recipe.id)]));
+  private describeManualCraftPlans(placements: MachinePlacement[]): Record<string, ManualCraftPlanSummary> {
+    return Object.fromEntries(MANUAL_RECIPES.map((recipe) => [recipe.id, this.describeManualCraftPlan(recipe.id, placements)]));
   }
 
-  private describeManualCraftPlan(recipeId: string): ManualCraftPlanSummary {
-    const plan = this.createManualCraftPlan(recipeId);
+  private describeManualCraftPlan(recipeId: string, placements: MachinePlacement[]): ManualCraftPlanSummary {
+    if (!this.hasActiveStorageNetwork(placements)) return { craftable: false, direct: false, jobCount: 0, missing: [] };
+    const plan = this.createManualCraftPlan(recipeId, placements);
     if (plan) {
       return { craftable: true, direct: plan.direct, jobCount: plan.recipes.length, missing: [] };
     }
 
-    return { craftable: false, direct: false, jobCount: 0, missing: this.findMissingManualCraftInputs(recipeId) };
+    return { craftable: false, direct: false, jobCount: 0, missing: this.findMissingManualCraftInputs(recipeId, placements) };
   }
 
-  private createManualCraftPlan(recipeId: string): ManualCraftPlan | null {
+  private createManualCraftPlan(recipeId: string, placements: MachinePlacement[]): ManualCraftPlan | null {
     const recipe = MANUAL_RECIPE_BY_ID.get(recipeId);
     if (!recipe) return null;
 
-    const available = this.availableInventory();
+    const available = this.availableInventory(placements);
     const recipes: (typeof MANUAL_RECIPES)[number][] = [];
     const reservations: Inventory = {};
     const stack = new Set<string>();
-    const direct = this.hasAvailable(recipe.inputs);
+    const direct = this.hasAvailable(recipe.inputs, placements);
 
     if (!this.planManualRecipe(recipe, available, recipes, reservations, stack)) return null;
     return { recipes, reservations, direct };
@@ -545,12 +555,12 @@ export class FactorySimulation {
     return true;
   }
 
-  private findMissingManualCraftInputs(recipeId: string): [string, number][] {
+  private findMissingManualCraftInputs(recipeId: string, placements: MachinePlacement[]): [string, number][] {
     const recipe = MANUAL_RECIPE_BY_ID.get(recipeId);
     if (!recipe) return [];
 
     return Object.entries(recipe.inputs)
-      .map(([item, amount]) => [item, Math.max(0, amount - this.availableItemCount(item))] as [string, number])
+      .map(([item, amount]) => [item, Math.max(0, amount - this.availableItemCount(item, placements))] as [string, number])
       .filter(([, amount]) => amount > 0);
   }
 
@@ -1344,23 +1354,23 @@ export class FactorySimulation {
     return controllers * 32 + expanders * 16;
   }
 
-  private computeStorageSlotsUsed(): number {
-    return Object.values(this.inventory).filter((amount) => amount > 0).length;
+  private computeStorageSlotsUsed(placements: MachinePlacement[]): number {
+    return Object.values(this.availableInventory(placements)).filter((amount) => amount > 0).length;
   }
 
   private computeStorageSlotsCapacity(placements: MachinePlacement[]): number {
-    void placements;
-    return Math.max(32, this.computeStorageSlotsUsed());
+    if (!this.hasActiveStorageNetwork(placements)) return 0;
+    return Math.max(32, Object.values(this.inventory).filter((amount) => amount > 0).length);
   }
 
-  private hasAvailable(cost: Inventory | undefined): boolean {
+  private hasAvailable(cost: Inventory | undefined, placements: MachinePlacement[]): boolean {
     if (!cost) return true;
 
-    return Object.entries(cost).every(([item, amount]) => this.availableItemCount(item) >= amount);
+    return Object.entries(cost).every(([item, amount]) => this.availableItemCount(item, placements) >= amount);
   }
 
-  private consume(cost: Inventory | undefined): boolean {
-    if (!this.hasAvailable(cost)) return false;
+  private consume(cost: Inventory | undefined, placements: MachinePlacement[]): boolean {
+    if (!this.hasAvailable(cost, placements)) return false;
     if (!cost) return true;
 
     Object.entries(cost).forEach(([item, amount]) => {
@@ -1400,11 +1410,12 @@ export class FactorySimulation {
     });
   }
 
-  private availableInventory(): Inventory {
-    return Object.fromEntries(Object.entries(this.inventory).map(([item, amount]) => [item, this.availableItemCount(item)]));
+  private availableInventory(placements: MachinePlacement[]): Inventory {
+    return Object.fromEntries(Object.entries(this.inventory).map(([item]) => [item, this.availableItemCount(item, placements)]));
   }
 
-  private availableItemCount(item: string): number {
+  private availableItemCount(item: string, placements: MachinePlacement[]): number {
+    if (!canAccessStoredItem(item, placements)) return 0;
     return Math.max(0, (this.inventory[item] ?? 0) - (this.reservedInventory[item] ?? 0));
   }
 
@@ -1632,6 +1643,14 @@ function usesBuiltInRecipeRunner(machineId: MachinePlacement['machineId']): bool
     || machineId === 'storage'
     || machineId === 'storage_tank'
     || machineId === 'battery_buffer';
+}
+
+function hasActiveStorageController(placements: MachinePlacement[]): boolean {
+  return placements.some((placement) => placement.machineId === 'controller' || placement.machineId === 'netctrl');
+}
+
+function canAccessStoredItem(item: string, placements: MachinePlacement[]): boolean {
+  return hasActiveStorageController(placements) || item === STARTER_CONTROLLER_ITEM;
 }
 
 function edgeOrder(edgeId: EdgeId): number {

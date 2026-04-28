@@ -208,3 +208,40 @@ describe('FactorySimulation recipe selection', () => {
     expect(state.status).toContain('waiting for recipe inputs');
   });
 });
+
+describe('FactorySimulation controller-backed storage', () => {
+  it('only exposes the starter Mesh Controller before a controller is placed', () => {
+    const simulation = new FactorySimulation();
+    const snapshot = simulation.getSnapshot([], new Map(), []);
+
+    expect(snapshot.storageOnline).toBe(false);
+    expect(snapshot.activeNetworkName).toBe('No active storage controller');
+    expect(snapshot.inventory).toEqual([['Mesh Controller', 1]]);
+    expect(simulation.getInventoryCount('Basic Miner', [])).toBe(0);
+    expect(simulation.getInventoryCount('Mesh Controller', [])).toBe(1);
+  });
+
+  it('blocks crafting and storage writes while controller storage is offline', () => {
+    const simulation = new FactorySimulation();
+
+    expect(simulation.startManualRecipe('basic_miner', [])).toContain('Place a Mesh Controller');
+    expect(simulation.storeInventoryItem('Iron Ore', [], 1)).toBe(false);
+  });
+
+  it('unlocks stored items and storage writes once a controller is placed', () => {
+    const simulation = new FactorySimulation();
+    const placements: MachinePlacement[] = [{ q: 0, r: 0, machineId: 'controller' }];
+
+    expect(simulation.getSnapshot(placements, new Map(), []).storageOnline).toBe(true);
+    expect(simulation.getInventoryCount('Basic Miner', placements)).toBe(1);
+    expect(simulation.storeInventoryItem('Iron Ore', placements, 1)).toBe(true);
+    expect(simulation.getInventoryCount('Iron Ore', placements)).toBe(1);
+  });
+
+  it('allows deploying the starter Mesh Controller while storage is offline', () => {
+    const simulation = new FactorySimulation();
+
+    expect(simulation.consumeInventoryItem('Mesh Controller', [])).toBe(true);
+    expect(simulation.getInventoryCount('Mesh Controller', [])).toBe(0);
+  });
+});
