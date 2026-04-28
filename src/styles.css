@@ -275,6 +275,103 @@ button { font: inherit; }
 
 .developer-menu .menu-copy { max-width: 720px; }
 
+.dev-design-principles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+  margin-bottom: 18px;
+}
+
+.dev-design-principles article {
+  padding: 13px 14px;
+  border: 1px solid rgba(44, 37, 29, 0.1);
+  border-radius: 16px;
+  background: rgba(255, 250, 242, 0.6);
+}
+
+.dev-design-principles b {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: 16px;
+}
+
+.dev-design-principles span {
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.dev-selected-machine-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 12px;
+}
+
+.dev-selected-machine-card {
+  display: grid;
+  gap: 10px;
+  min-height: 272px;
+  padding: 12px;
+  border: 1px solid rgba(44, 37, 29, 0.11);
+  border-radius: 18px;
+  background: rgba(255, 250, 242, 0.66);
+  overflow: hidden;
+}
+
+.dev-selected-machine-card .dev-machine-stage {
+  height: 116px;
+}
+
+.dev-selected-machine-card.family-processing { --family-accent: var(--cyan); }
+.dev-selected-machine-card.family-extraction { --family-accent: #8fd36f; }
+.dev-selected-machine-card.family-fluid { --family-accent: #4a9bc2; }
+.dev-selected-machine-card.family-network { --family-accent: var(--violet); }
+.dev-selected-machine-card.family-logistics { --family-accent: #d9a85f; }
+.dev-selected-machine-card.family-power { --family-accent: var(--heat); }
+
+.dev-selected-machine-card::before {
+  content: '';
+  height: 3px;
+  margin: -12px -12px 0;
+  background: var(--family-accent, var(--violet));
+}
+
+.dev-selected-machine-copy {
+  display: grid;
+  gap: 5px;
+}
+
+.dev-selected-machine-copy span {
+  color: var(--family-accent, var(--violet));
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.dev-selected-machine-copy h2 {
+  margin: 0;
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: 20px;
+  line-height: 1;
+}
+
+.dev-selected-machine-copy b {
+  color: var(--ink-2);
+  font-size: 13px;
+}
+
+.dev-selected-machine-copy p {
+  margin: 3px 0 0;
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 1.42;
+}
+
 .dev-approach-board {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
@@ -1229,6 +1326,215 @@ button.dev-machine-card:focus-visible {
 
 .dev-machine-sculpture.sketch-machine .sketch-window {
   box-shadow: inset 0 0 12px rgba(255, 255, 255, 0.32);
+}
+
+/* Cozy low-poly machine model pass. These are real layered parts, so motion
+   happens on the drill/gear/press/liquid element itself instead of over a bitmap. */
+.dev-machine-sculpture {
+  width: 120px;
+  height: 94px;
+  --accent: #25c7dc;
+  --body: #d9cbb6;
+  --body-2: #a99a87;
+  --edge: #292622;
+  --panel: #242728;
+  --light: #fff1bf;
+  filter: drop-shadow(0 9px 8px rgba(45, 32, 22, 0.18));
+}
+
+.dev-machine-sculpture.family-processing,
+.dev-machine-sculpture.family-extraction,
+.dev-machine-sculpture.family-fluid {
+  --accent: #25c7dc;
+}
+
+.dev-machine-sculpture.family-network { --accent: #a768ff; }
+.dev-machine-sculpture.family-logistics { --accent: #25c7dc; }
+.dev-machine-sculpture.family-power { --accent: #ff9c32; }
+
+.dev-machine-sculpture.approach-atelier,
+.dev-machine-sculpture.approach-modular,
+.dev-machine-sculpture.approach-blueprint,
+.dev-machine-sculpture.approach-cutaway,
+.dev-machine-sculpture.approach-badge,
+.dev-machine-sculpture.sketch-machine {
+  --body: #ded2bf;
+  --body-2: #ad9d8b;
+  --edge: #292622;
+  --panel: #232629;
+  --light: #fff1bf;
+  filter: drop-shadow(0 9px 8px rgba(45, 32, 22, 0.18));
+}
+
+.dev-machine-sculpture.approach-modular { --body: #d4d0c4; --body-2: #9d9a90; }
+.dev-machine-sculpture.approach-blueprint { --body: #e3d6c2; --body-2: #b4a48f; }
+.dev-machine-sculpture.approach-cutaway { --body: #d8c8b1; --body-2: #9d8c78; }
+.dev-machine-sculpture.approach-badge { --body: #dcd4c7; --body-2: #aaa196; }
+
+.dev-machine-sculpture .dev-plinth,
+.dev-machine-sculpture.sketch-machine .dev-plinth {
+  left: 17px;
+  right: 17px;
+  bottom: 8px;
+  height: 22px;
+  border: 2px solid #101214;
+  border-radius: 6px 6px 12px 12px;
+  background:
+    linear-gradient(90deg, transparent 0 34%, var(--accent) 34% 66%, transparent 66% 100%) 50% 78% / 74% 5px no-repeat,
+    linear-gradient(180deg, #2f3336 0%, #151719 72%);
+  box-shadow:
+    inset 0 5px 0 rgba(255, 255, 255, 0.08),
+    inset 0 -5px 0 rgba(0, 0, 0, 0.22);
+  clip-path: polygon(11% 0, 89% 0, 100% 34%, 92% 100%, 8% 100%, 0 34%);
+}
+
+.dev-machine-sculpture .part {
+  border-color: var(--edge);
+  box-shadow:
+    inset 0 5px 0 rgba(255, 255, 255, 0.22),
+    inset 0 -5px 0 rgba(0, 0, 0, 0.12),
+    0 2px 0 rgba(0, 0, 0, 0.12);
+}
+
+.dev-machine-sculpture .cabin,
+.dev-machine-sculpture .furnace,
+.dev-machine-sculpture .tank,
+.dev-machine-sculpture .rack,
+.dev-machine-sculpture .crate,
+.dev-machine-sculpture .tank-round,
+.dev-machine-sculpture .cell,
+.dev-machine-sculpture .hub,
+.dev-machine-sculpture .hex-core,
+.dev-machine-sculpture .tower,
+.dev-machine-sculpture .mold,
+.dev-machine-sculpture .basin,
+.dev-machine-sculpture .track,
+.dev-machine-sculpture .well,
+.dev-machine-sculpture .cab,
+.dev-machine-sculpture .bucket,
+.dev-machine-sculpture .hopper,
+.dev-machine-sculpture .press,
+.dev-machine-sculpture .press-head {
+  border: 2px solid var(--edge);
+  background: linear-gradient(180deg, var(--body) 0%, var(--body-2) 100%);
+}
+
+.dev-machine-sculpture .panel,
+.dev-machine-sculpture .chimney,
+.dev-machine-sculpture .pipe,
+.dev-machine-sculpture .side-pipe,
+.dev-machine-sculpture .steam-pipe,
+.dev-machine-sculpture .terminal,
+.dev-machine-sculpture .mast,
+.dev-machine-sculpture .arm,
+.dev-machine-sculpture .pumpjack,
+.dev-machine-sculpture .boom,
+.dev-machine-sculpture .anvil {
+  background: var(--panel);
+}
+
+.dev-machine-sculpture .bulb,
+.dev-machine-sculpture .core,
+.dev-machine-sculpture .cap,
+.dev-machine-sculpture .bar,
+.dev-machine-sculpture .label,
+.dev-machine-sculpture .slab,
+.dev-machine-sculpture .coolant,
+.dev-machine-sculpture .bent-sheet,
+.dev-machine-sculpture .sheet,
+.dev-machine-sculpture .link,
+.dev-machine-sculpture .bubble,
+.dev-machine-sculpture .fluid-drop,
+.dev-machine-sculpture .droplet,
+.dev-machine-sculpture .gauge {
+  background: var(--accent);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--accent), transparent 42%);
+}
+
+.dev-machine-sculpture .flame,
+.dev-machine-sculpture.machine-smelter .pour {
+  background: radial-gradient(circle, #fff1bf 0%, #ff9c32 58%, #d85b25 100%);
+  box-shadow: 0 0 14px rgba(255, 136, 45, 0.58);
+}
+
+.dev-machine-sculpture .water,
+.dev-machine-sculpture .spray,
+.dev-machine-sculpture .tone-water,
+.dev-machine-sculpture.sketch-machine .tone-water {
+  --fill: #62d5e8;
+  --stroke: #229eb4;
+  background: #62d5e8;
+  border-color: #229eb4;
+  box-shadow: 0 0 10px rgba(98, 213, 232, 0.32);
+}
+
+.dev-machine-sculpture .gear,
+.dev-machine-sculpture .flywheel,
+.dev-machine-sculpture .drum,
+.dev-machine-sculpture .turbine,
+.dev-machine-sculpture .roller {
+  background: linear-gradient(180deg, #ddd2bf 0%, #948a7c 100%);
+  border-color: var(--panel);
+}
+
+.dev-machine-sculpture .gear {
+  border-style: solid;
+  box-shadow:
+    inset 0 0 0 5px var(--panel),
+    inset 0 0 0 9px var(--accent),
+    0 2px 0 rgba(0, 0, 0, 0.12);
+}
+
+.dev-machine-sculpture .roller {
+  background:
+    linear-gradient(90deg, var(--panel) 0 10%, transparent 10% 90%, var(--panel) 90% 100%),
+    linear-gradient(180deg, #eee2cf 0%, #9f9689 100%);
+}
+
+.dev-machine-sculpture .ore-chip,
+.dev-machine-sculpture .smoke-puff {
+  box-shadow: none;
+}
+
+.dev-machine-sculpture.sketch-machine .part.sketch {
+  border-color: var(--stroke, var(--edge));
+  background: var(--fill, linear-gradient(180deg, var(--body), var(--body-2)));
+  box-shadow:
+    inset 0 5px 0 rgba(255, 255, 255, 0.22),
+    inset 0 -5px 0 rgba(0, 0, 0, 0.1),
+    0 2px 0 rgba(0, 0, 0, 0.12);
+}
+
+.dev-machine-sculpture.sketch-machine .tone-body { --fill: linear-gradient(180deg, var(--body), var(--body-2)); }
+.dev-machine-sculpture.sketch-machine .tone-body2 { --fill: #35383a; --stroke: #151719; }
+.dev-machine-sculpture.sketch-machine .tone-panel,
+.dev-machine-sculpture.sketch-machine .tone-dark { --fill: var(--panel); --stroke: #111315; }
+.dev-machine-sculpture.sketch-machine .tone-accent {
+  --fill: var(--accent);
+  --stroke: color-mix(in srgb, var(--accent), #111 38%);
+}
+.dev-machine-sculpture.sketch-machine .tone-light { --fill: #fff1bf; --stroke: #d29432; }
+.dev-machine-sculpture.sketch-machine .tone-glass {
+  --fill: color-mix(in srgb, var(--accent), white 55%);
+  --stroke: color-mix(in srgb, var(--accent), #111 40%);
+}
+
+.dev-machine-card.approach-atelier,
+.dev-machine-card.approach-modular,
+.dev-machine-card.approach-blueprint,
+.dev-machine-card.approach-cutaway,
+.dev-machine-card.approach-badge {
+  background: rgba(255, 250, 242, 0.72);
+}
+
+.dev-machine-card.approach-atelier .dev-machine-stage,
+.dev-machine-card.approach-modular .dev-machine-stage,
+.dev-machine-card.approach-blueprint .dev-machine-stage,
+.dev-machine-card.approach-cutaway .dev-machine-stage,
+.dev-machine-card.approach-badge .dev-machine-stage {
+  background:
+    radial-gradient(circle at 50% 58%, rgba(0, 0, 0, 0.07), transparent 34%),
+    linear-gradient(180deg, rgba(255, 248, 235, 0.9), rgba(244, 229, 205, 0.45));
 }
 
 @keyframes dev-machine-bob {
