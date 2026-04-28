@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import './styles.css';
-import { DEFAULT_WORLD_SEED, MACHINES } from './game/data';
+import { DEFAULT_WORLD_SEED, MACHINES, type MachineDef, type MachineId } from './game/data';
 import { GameScene } from './game/scenes/GameScene';
 
 const PLAYER_NAME_STORAGE_KEY = 'hextorio:player-name';
@@ -98,11 +98,7 @@ function renderDeveloperPanel(style: DeveloperStyle): string {
       <article class="dev-machine-card style-${style}" style="--delay:${index * 0.07}s">
         <div class="dev-machine-stage">
           <div class="dev-machine-shadow"></div>
-          <div class="dev-machine-body ${machine.family}">
-            <i class="dev-light"></i>
-            <i class="dev-rotor"></i>
-            <i class="dev-stack"></i>
-          </div>
+          ${renderDeveloperMachine(machine, style)}
         </div>
         <b>${escapeHtml(machine.name)}</b>
         <span>${escapeHtml(machine.family)}</span>
@@ -123,6 +119,65 @@ function renderDeveloperPanel(style: DeveloperStyle): string {
       <div class="dev-machine-grid style-${style}">${cards}</div>
     </div>
   `;
+}
+
+function renderDeveloperMachine(machine: MachineDef, style: DeveloperStyle): string {
+  return `
+    <div class="dev-machine-sculpture style-${style} family-${machine.family} machine-${machine.id}">
+      <i class="dev-plinth"></i>
+      ${machineParts(machine.id)}
+    </div>
+  `;
+}
+
+function machineParts(machineId: MachineId): string {
+  switch (machineId) {
+    case 'manual_generator':
+      return '<i class="part cabin"></i><i class="part flywheel spin-slow"></i><i class="part crank spin-slow"></i><i class="part bulb pulse"></i>';
+    case 'smelter':
+      return '<i class="part furnace"></i><i class="part chimney smoke"></i><i class="part flame flicker"></i><i class="part pour glow"></i>';
+    case 'macerator':
+      return '<i class="part hopper"></i><i class="part gear gear-a spin"></i><i class="part gear gear-b spin-reverse"></i><i class="part chute"></i>';
+    case 'assembler':
+      return '<i class="part core pulse"></i><i class="part arm arm-left swing"></i><i class="part arm arm-right swing-alt"></i><i class="part table"></i>';
+    case 'centrifuge':
+      return '<i class="part drum spin-fast"></i><i class="part ring ring-a"></i><i class="part ring ring-b"></i><i class="part cap pulse"></i>';
+    case 'distiller':
+      return '<i class="part tower"></i><i class="part coil"></i><i class="part pipe"></i><i class="part droplet drip"></i>';
+    case 'solidifier':
+      return '<i class="part press press-pulse"></i><i class="part mold"></i><i class="part slab slide"></i><i class="part coolant pulse"></i>';
+    case 'reactor':
+      return '<i class="part tank"></i><i class="part bubble bubble-a"></i><i class="part bubble bubble-b"></i><i class="part side-pipe"></i>';
+    case 'bender':
+      return '<i class="part press-head press-pulse"></i><i class="part anvil"></i><i class="part bent-sheet bend"></i>';
+    case 'rolling':
+      return '<i class="part roller roller-top spin"></i><i class="part roller roller-bottom spin-reverse"></i><i class="part sheet feed"></i>';
+    case 'orewasher':
+      return '<i class="part basin"></i><i class="part water slosh"></i><i class="part spray spray-a"></i><i class="part spray spray-b"></i>';
+    case 'drill':
+      return '<i class="part mast"></i><i class="part drill-bit drill-spin"></i><i class="part ore-chip chip-a"></i><i class="part ore-chip chip-b"></i>';
+    case 'excavator':
+      return '<i class="part track"></i><i class="part boom dig"></i><i class="part bucket"></i><i class="part cab"></i>';
+    case 'pump':
+      return '<i class="part pumpjack nod"></i><i class="part well"></i><i class="part fluid-drop drip"></i><i class="part pipe"></i>';
+    case 'controller':
+      return '<i class="part hex-core pulse"></i><i class="part link link-a"></i><i class="part link link-b"></i><i class="part link link-c"></i>';
+    case 'netctrl':
+      return '<i class="part hub pulse"></i><i class="part orbit orbit-a"></i><i class="part orbit orbit-b"></i><i class="part antenna"></i>';
+    case 'netcap':
+      return '<i class="part rack"></i><i class="part bar bar-a charge"></i><i class="part bar bar-b charge"></i><i class="part bar bar-c charge"></i>';
+    case 'storage':
+      return '<i class="part crate crate-a"></i><i class="part crate crate-b"></i><i class="part label"></i>';
+    case 'storage_tank':
+      return '<i class="part tank-round"></i><i class="part gauge pulse"></i><i class="part valve"></i><i class="part pipe"></i>';
+    case 'battery_buffer':
+      return '<i class="part cell cell-a charge"></i><i class="part cell cell-b charge"></i><i class="part spark zap"></i><i class="part terminal"></i>';
+    case 'turbine':
+      return '<i class="part turbine spin-fast"></i><i class="part steam-pipe smoke"></i><i class="part smoke-puff puff-a"></i><i class="part smoke-puff puff-b"></i>';
+  }
+
+  const exhaustive: never = machineId;
+  return exhaustive;
 }
 
 function launchGame(mode: 'new' | 'load', rawName: string, settings = { seed: DEFAULT_WORLD_SEED, includeTestLoadout: false }): void {
