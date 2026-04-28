@@ -230,6 +230,14 @@ describe('FactorySimulation controller-backed storage', () => {
     expect(simulation.getInventoryCount('Mesh Controller', [])).toBe(1);
   });
 
+  it('can start without the development test loadout', () => {
+    const simulation = new FactorySimulation({ includeTestLoadout: false });
+    const placements: MachinePlacement[] = [{ q: 0, r: 0, machineId: 'controller' }];
+
+    expect(simulation.getInventoryCount('Mesh Controller', [])).toBe(1);
+    expect(simulation.getInventoryCount('Basic Miner', placements)).toBe(0);
+  });
+
   it('blocks crafting and storage writes while controller storage is offline', () => {
     const simulation = new FactorySimulation();
 

@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import {
   BUILD_ITEM_BY_MACHINE_ID,
   compatibleHatchesForMachine,
-  DEPOSIT_BY_KEY,
+  DEFAULT_WORLD_SEED,
   DEPOSITS,
   EDGES,
   INITIAL_PLACEMENTS,
@@ -13,12 +13,11 @@ import {
   MANUAL_RECIPES,
   MACHINES,
   MATERIAL_BY_NAME,
-  MAP_TILE_BY_KEY,
+  WORLD_SIZE,
   cloneSlots,
   resolveTier,
   slotsForMachine,
   TERRAINS,
-  WORLD,
   type EdgeId,
   type EnergyLink,
   type HatchTypeId,
@@ -31,6 +30,7 @@ import {
 } from '../data';
 import { FactorySimulation, type PipeFlowSnapshot, type SerializedFactorySimulation } from '../systems/factory';
 import { DEFAULT_QUEST_STATS, firstCompletableQuest, getQuestViews, type QuestStats } from '../systems/quests';
+import { createWorld } from '../worldGenerator';
 import { hexCorners, hexKey, hexToPixel, isoProject } from '../hex';
 import { drawDeposit, drawHexSelection, drawHexTile, drawMachine, WORLD_HEX_SIZE, WORLD_TILT } from '../rendering/worldRenderer';
 import { HudController, type ConnectionMode, type HudPage, type LogisticsSummary, type QolSettings } from '../../ui/hud';
@@ -102,10 +102,16 @@ const GAME_SAVE_STORAGE_KEY = 'hextorio:save:v1';
 const GAME_SAVE_VERSION = 1;
 const PLAYER_NAME_STORAGE_KEY = 'hextorio:player-name';
 const LAUNCH_MODE_STORAGE_KEY = 'hextorio:launch-mode';
+const NEW_GAME_SETTINGS_STORAGE_KEY = 'hextorio:new-game-settings';
 const QOL_SETTINGS_STORAGE_KEY = 'hextorio:qol-settings';
 const DEFAULT_QOL_SETTINGS: QolSettings = {
   autoInstallHatches: true,
 };
+
+interface NewGameSettings {
+  seed: string;
+  includeTestLoadout: boolean;
+}
 
 interface GameSaveData {
   version: typeof GAME_SAVE_VERSION;
@@ -116,6 +122,8 @@ interface GameSaveData {
   pipeLinks: PipeLink[];
   selectedKey: string | null;
   camera: { scrollX: number; scrollY: number; zoom: number };
+  worldSeed: string;
+  includeTestLoadout: boolean;
   playerName: string;
   qolSettings: QolSettings;
   completedQuestIds: string[];
@@ -137,7 +145,9 @@ const AUTO_HATCH_EDGE_PREFERENCES: Partial<Record<HatchTypeId, EdgeId[]>> = {
 export class GameScene extends Phaser.Scene {
   private worldLayer?: Phaser.GameObjects.Container;
   private hud?: HudController;
-  private simulation = new FactorySimulation();
+  private world = createWorld({ ...WORLD_SIZE, seed: DEFAULT_WORLD_SEED });
+  private includeTestLoadout = true;
+  private simulation = new FactorySimulation({ world: this.world, includeTestLoadout: this.includeTestLoadout });
   private placements: MachinePlacement[] = [];
   private slotsByKey = new Map<string, SlotGrid>();
   private energyLinks: EnergyLink[] = [];
@@ -243,7 +253,10 @@ export class GameScene extends Phaser.Scene {
   }
 
   private startNewGameState(): void {
-    this.simulation = new FactorySimulation();
+    const settings = readNewGameSettings();
+    this.world = createWorld({ ...WORLD_SIZE, seed: settings.seed });
+    this.includeTestLoadout = settings.includeTestLoadout;
+    this.simulation = new FactorySimulation({ world: this.world, includeTestLoadout: this.includeTestLoadout });
     this.placements = INITIAL_PLACEMENTS.map((placement) => ({ ...placement }));
     this.slotsByKey = new Map();
     this.energyLinks = [];
@@ -308,6 +321,8 @@ export class GameScene extends Phaser.Scene {
       pipeLinks: this.pipeLinks.map((link) => ({ ...cloneEnergyLink(link), pipeItem: link.pipeItem })),
       selectedKey: this.selectedKey,
       camera: { scrollX: camera.scrollX, scrollY: camera.scrollY, zoom: camera.zoom },
+      worldSeed: this.world.seed,
+      includeTestLoadout: this.includeTestLoadout,
       playerName: this.playerName,
       qolSettings: { ...this.qolSettings },
       completedQuestIds: [...this.completedQuestIds],
@@ -317,7 +332,9 @@ export class GameScene extends Phaser.Scene {
   }
 
   private applySaveData(save: GameSaveData): void {
-    this.simulation = new FactorySimulation();
+    this.world = createWorld({ ...WORLD_SIZE, seed: save.worldSeed ?? DEFAULT_WORLD_SEED });
+    this.includeTestLoadout = save.includeTestLoadout ?? true;
+    this.simulation = new FactorySimulation({ world: this.world, includeTestLoadout: this.includeTestLoadout });
     this.simulation.restore(save.simulation);
     this.placements = save.placements.map((placement) => ({ ...placement }));
     this.slotsByKey = new Map(save.slotsByKey.map(([key, slots]) => [key, cloneSlots(slots)]));
@@ -382,7 +399,7 @@ export class GameScene extends Phaser.Scene {
     const deposits = this.add.graphics();
     sortedTiles.forEach((tile) => {
       const key = hexKey(tile);
-      const deposit = DEPOSIT_BY_KEY.get(key);
+      const deposit = this.world.depositByKey.get(key);
       if (!deposit || placementByKey.has(key)) return;
       drawDeposit(deposits, tile.x, tile.y, deposit);
     });
@@ -414,7 +431,7 @@ export class GameScene extends Phaser.Scene {
     this.worldLayer.add(overlay);
 
     if (this.buildMachineId && this.buildPreviewKey) {
-      const previewTile = MAP_TILE_BY_KEY.get(this.buildPreviewKey);
+      const previewTile = this.world.tileByKey.get(this.buildPreviewKey);
       const blocked = previewTile ? !this.canPlaceMachineOnTile(this.buildMachineId, this.buildPreviewKey, placementByKey) : true;
       if (previewTile) {
         const positioned = this.positionTile(previewTile);
@@ -585,7 +602,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private linkEndpointPosition(endpoint: EnergyLink['output']): LinkAnchor | null {
-    const tile = MAP_TILE_BY_KEY.get(endpoint.key);
+    const tile = this.world.tileByKey.get(endpoint.key);
     const slots = this.slotsByKey.get(endpoint.key);
     if (!tile) return null;
     const positioned = this.positionTile(tile);
@@ -697,11 +714,11 @@ export class GameScene extends Phaser.Scene {
     if (this.hudPage !== 'world') return;
     if (this.wasDragged(pointer)) return;
 
-    const tile = MAP_TILE_BY_KEY.get(key);
+    const tile = this.world.tileByKey.get(key);
     if (!tile) return;
 
     const existingPlacement = this.placements.find((placement) => hexKey(placement) === key);
-    const deposit = DEPOSIT_BY_KEY.get(key);
+    const deposit = this.world.depositByKey.get(key);
 
     this.selectedKey = key;
     if (!existingPlacement && deposit) {
@@ -762,7 +779,7 @@ export class GameScene extends Phaser.Scene {
   private placeBuildMachineAt(key: string): void {
     if (!this.buildMachineId) return;
 
-    const tile = MAP_TILE_BY_KEY.get(key);
+    const tile = this.world.tileByKey.get(key);
     if (!tile) {
       this.lastMessage = 'Build cancelled. That tile is outside the generated world.';
       this.buildMachineId = null;
@@ -782,7 +799,7 @@ export class GameScene extends Phaser.Scene {
     }
 
     const machineId = this.buildMachineId;
-    const deposit = DEPOSIT_BY_KEY.get(key);
+    const deposit = this.world.depositByKey.get(key);
     if (machineId === 'drill' && (!deposit || DEPOSITS[deposit.depositId].kind === 'fluid')) {
       this.selectedKey = key;
       this.lastMessage = deposit ? 'Basic miners need ore or crystal deposits. Use a pump for fluid deposits.' : 'Basic miners can only be placed on ore or crystal deposits.';
@@ -1084,7 +1101,7 @@ export class GameScene extends Phaser.Scene {
     if (!this.selectedKey) return;
 
     const selectedPlacement = this.placements.find((placement) => hexKey(placement) === this.selectedKey);
-    const deposit = DEPOSIT_BY_KEY.get(this.selectedKey);
+    const deposit = this.world.depositByKey.get(this.selectedKey);
     if (!deposit || selectedPlacement) {
       this.lastMessage = 'Select a visible deposit first.';
       this.publishHudState();
@@ -1297,11 +1314,11 @@ export class GameScene extends Phaser.Scene {
   }
 
   private canPlaceMachineOnTile(machineId: MachineId, key: string, placementByKey = new Map(this.placements.map((placement) => [hexKey(placement), placement]))): boolean {
-    const tile = MAP_TILE_BY_KEY.get(key);
+    const tile = this.world.tileByKey.get(key);
     if (!tile) return false;
     if (placementByKey.has(key)) return false;
 
-    const deposit = DEPOSIT_BY_KEY.get(key);
+    const deposit = this.world.depositByKey.get(key);
     if (machineId === 'drill') return Boolean(deposit && DEPOSITS[deposit.depositId].kind !== 'fluid');
     if (machineId === 'pump') return tile.terrain === 'water' || deposit?.depositId === 'oil';
     return true;
@@ -1353,7 +1370,7 @@ export class GameScene extends Phaser.Scene {
 
     candidates.forEach((placement) => {
       const key = hexKey(placement);
-      const tile = MAP_TILE_BY_KEY.get(key);
+      const tile = this.world.tileByKey.get(key);
       const slots = this.slotsByKey.get(key);
       if (!tile || !slots || hasFixedHatches(placement.machineId)) return;
       if (hatchType && !this.machineCanAcceptDraggedHatch(placement, hatchType)) return;
@@ -1502,7 +1519,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private handleConnectionPointerUp(key: string): void {
-    const tile = MAP_TILE_BY_KEY.get(key);
+    const tile = this.world.tileByKey.get(key);
     const placement = this.placements.find((candidate) => hexKey(candidate) === key);
     if (!tile) {
       this.selectedKey = null;
@@ -1572,7 +1589,7 @@ export class GameScene extends Phaser.Scene {
   private getConnectionEndpointsForAllPlacements(): HatchEndpoint[] {
     const placementByKey = new Map(this.placements.map((placement) => [hexKey(placement), placement]));
     const tiles = this.placements
-      .map((placement) => MAP_TILE_BY_KEY.get(hexKey(placement)))
+      .map((placement) => this.world.tileByKey.get(hexKey(placement)))
       .filter((tile): tile is MapTile => Boolean(tile))
       .map((tile) => this.positionTile(tile));
     return this.getConnectionEndpoints(tiles, placementByKey);
@@ -1694,8 +1711,8 @@ export class GameScene extends Phaser.Scene {
     if (!this.hud) return;
 
     const selectedPlacement = this.selectedKey ? this.placements.find((placement) => hexKey(placement) === this.selectedKey) : undefined;
-    const selectedTile = this.selectedKey ? MAP_TILE_BY_KEY.get(this.selectedKey) : undefined;
-    const selectedDeposit = this.selectedKey ? DEPOSIT_BY_KEY.get(this.selectedKey) : undefined;
+    const selectedTile = this.selectedKey ? this.world.tileByKey.get(this.selectedKey) : undefined;
+    const selectedDeposit = this.selectedKey ? this.world.depositByKey.get(this.selectedKey) : undefined;
     let snapshot = this.simulation.getSnapshot(this.placements, this.slotsByKey, this.energyLinks);
     const questMessage = this.updateQuestProgress(snapshot);
     if (questMessage) {
@@ -1895,10 +1912,10 @@ export class GameScene extends Phaser.Scene {
       right,
       top,
       bottom,
-      minQ: Math.max(WORLD.minQ, Math.floor(Math.min(...corners.map((point) => point.q))) - 4),
-      maxQ: Math.min(WORLD.maxQ, Math.ceil(Math.max(...corners.map((point) => point.q))) + 4),
-      minR: Math.max(WORLD.minR, Math.floor(Math.min(...corners.map((point) => point.r))) - 4),
-      maxR: Math.min(WORLD.maxR, Math.ceil(Math.max(...corners.map((point) => point.r))) + 4),
+      minQ: Math.max(this.world.minQ, Math.floor(Math.min(...corners.map((point) => point.q))) - 4),
+      maxQ: Math.min(this.world.maxQ, Math.ceil(Math.max(...corners.map((point) => point.q))) + 4),
+      minR: Math.max(this.world.minR, Math.floor(Math.min(...corners.map((point) => point.r))) - 4),
+      maxR: Math.min(this.world.maxR, Math.ceil(Math.max(...corners.map((point) => point.r))) + 4),
     };
   }
 
@@ -1907,7 +1924,7 @@ export class GameScene extends Phaser.Scene {
 
     for (let q = viewWindow.minQ; q <= viewWindow.maxQ; q += 1) {
       for (let r = viewWindow.minR; r <= viewWindow.maxR; r += 1) {
-        const tile = MAP_TILE_BY_KEY.get(`${q},${r}`);
+        const tile = this.world.tileByKey.get(`${q},${r}`);
         if (!tile) continue;
         const positioned = this.positionTile(tile);
         if (positioned.x < viewWindow.left - WORLD_HEX_SIZE || positioned.x > viewWindow.right + WORLD_HEX_SIZE) continue;
@@ -1936,21 +1953,21 @@ export class GameScene extends Phaser.Scene {
   }
 
   private getTerrainChunkTexture(chunkQ: number, chunkR: number): TerrainChunkTexture | undefined {
-    const cacheKey = `terrain-chunk-${chunkQ},${chunkR}`;
+    const cacheKey = `terrain-chunk-${this.world.seed}-${chunkQ},${chunkR}`;
     const cached = this.terrainChunkTextures.get(cacheKey);
     if (cached) return cached;
 
     const rawMinQ = chunkQ * TERRAIN_CHUNK_SIZE;
     const rawMinR = chunkR * TERRAIN_CHUNK_SIZE;
-    const minQ = Math.max(WORLD.minQ, rawMinQ);
-    const maxQ = Math.min(WORLD.maxQ, rawMinQ + TERRAIN_CHUNK_SIZE - 1);
-    const minR = Math.max(WORLD.minR, rawMinR);
-    const maxR = Math.min(WORLD.maxR, rawMinR + TERRAIN_CHUNK_SIZE - 1);
+    const minQ = Math.max(this.world.minQ, rawMinQ);
+    const maxQ = Math.min(this.world.maxQ, rawMinQ + TERRAIN_CHUNK_SIZE - 1);
+    const minR = Math.max(this.world.minR, rawMinR);
+    const maxR = Math.min(this.world.maxR, rawMinR + TERRAIN_CHUNK_SIZE - 1);
     const tiles: PositionedTile[] = [];
 
     for (let q = minQ; q <= maxQ; q += 1) {
       for (let r = minR; r <= maxR; r += 1) {
-        const tile = MAP_TILE_BY_KEY.get(`${q},${r}`);
+        const tile = this.world.tileByKey.get(`${q},${r}`);
         if (tile) tiles.push(this.positionTile(tile));
       }
     }
@@ -2035,10 +2052,10 @@ export class GameScene extends Phaser.Scene {
 
   private setCameraBounds(): void {
     const corners = [
-      this.positionTile({ q: WORLD.minQ, r: WORLD.minR, terrain: 'baked' }),
-      this.positionTile({ q: WORLD.minQ, r: WORLD.maxR, terrain: 'baked' }),
-      this.positionTile({ q: WORLD.maxQ, r: WORLD.minR, terrain: 'baked' }),
-      this.positionTile({ q: WORLD.maxQ, r: WORLD.maxR, terrain: 'baked' }),
+      this.positionTile({ q: this.world.minQ, r: this.world.minR, terrain: 'baked' }),
+      this.positionTile({ q: this.world.minQ, r: this.world.maxR, terrain: 'baked' }),
+      this.positionTile({ q: this.world.maxQ, r: this.world.minR, terrain: 'baked' }),
+      this.positionTile({ q: this.world.maxQ, r: this.world.maxR, terrain: 'baked' }),
     ];
     const xs = corners.map((tile) => tile.x);
     const ys = corners.map((tile) => tile.y);
@@ -2121,9 +2138,22 @@ function readLaunchMode(): 'new' | 'load' | null {
   }
 }
 
+function readNewGameSettings(): NewGameSettings {
+  try {
+    const raw = globalThis.sessionStorage?.getItem(NEW_GAME_SETTINGS_STORAGE_KEY);
+    if (!raw) return { seed: DEFAULT_WORLD_SEED, includeTestLoadout: false };
+    const parsed = JSON.parse(raw) as Partial<NewGameSettings>;
+    const seed = parsed.seed?.trim() || DEFAULT_WORLD_SEED;
+    return { seed, includeTestLoadout: Boolean(parsed.includeTestLoadout) };
+  } catch {
+    return { seed: DEFAULT_WORLD_SEED, includeTestLoadout: false };
+  }
+}
+
 function clearLaunchMode(): void {
   try {
     globalThis.sessionStorage?.removeItem(LAUNCH_MODE_STORAGE_KEY);
+    globalThis.sessionStorage?.removeItem(NEW_GAME_SETTINGS_STORAGE_KEY);
   } catch {
     // Launch mode is session-only; ignore storage failures.
   }

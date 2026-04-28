@@ -457,7 +457,9 @@ export const DEPOSITS: Record<DepositId, DepositDef> = {
   oil: { id: 'oil', name: 'Oil Seep', kind: 'fluid', color: 0x2c2119, vein: 0x17120e, spec: 0x6f5a31, item: 'Oil' },
 };
 
-export const WORLD = createWorld({ width: 500, height: 500, seed: 'hextorio-alpha' });
+export const DEFAULT_WORLD_SEED = 'hextorio-alpha';
+export const WORLD_SIZE = { width: 500, height: 500 };
+export const WORLD = createWorld({ ...WORLD_SIZE, seed: DEFAULT_WORLD_SEED });
 export const MAP_TILES = WORLD.tiles;
 export const MAP_TILE_BY_KEY = WORLD.tileByKey;
 export const DEPOSIT_PLACEMENTS = WORLD.deposits;

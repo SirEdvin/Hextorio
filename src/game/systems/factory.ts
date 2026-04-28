@@ -1,4 +1,4 @@
-import { DEPOSIT_BY_KEY, DEPOSITS, EDGES, ENERGY_TICKS_PER_SECOND, type EnergyLink, generatorBatteryCapacity, MACHINE_RECIPES, MAP_TILE_BY_KEY, MATERIAL_BY_NAME, type EdgeId, type HatchTypeId, type Inventory, MANUAL_RECIPES, type MachinePlacement, MACHINES, type MachineRecipeDef, type PipeLink, type SlotGrid } from '../data';
+import { DEPOSIT_BY_KEY, DEPOSITS, EDGES, ENERGY_TICKS_PER_SECOND, type EnergyLink, generatorBatteryCapacity, MACHINE_RECIPES, MAP_TILE_BY_KEY, MATERIAL_BY_NAME, type DepositPlacement, type EdgeId, type HatchTypeId, type Inventory, type MapTile, MANUAL_RECIPES, type MachinePlacement, MACHINES, type MachineRecipeDef, type PipeLink, type SlotGrid } from '../data';
 import { hexKey } from '../hex';
 import { buildMachineRecipePools, contentMedium, selectMachineRecipe } from './recipes';
 
@@ -177,6 +177,16 @@ interface EnergyTransferGroup {
   candidates: EnergyTransferCandidate[];
 }
 
+interface WorldLookup {
+  tileByKey: Map<string, MapTile>;
+  depositByKey: Map<string, DepositPlacement>;
+}
+
+export interface FactorySimulationOptions {
+  world?: WorldLookup;
+  includeTestLoadout?: boolean;
+}
+
 const MAX_MANUAL_GENERATOR_SECONDS = 60;
 const LV_HATCH_ENERGY_CAPACITY = generatorBatteryCapacity(32);
 const LV_HATCH_ENERGY_TRANSFER_PER_SECOND = 32 * ENERGY_TICKS_PER_SECOND;
@@ -194,6 +204,30 @@ const STARTER_CONTROLLER_ITEM = 'Mesh Controller';
 const MESH_CONTROLLER_STORAGE_SLOTS = 32;
 const STORAGE_CONTROLLER_STORAGE_SLOTS = 64;
 const CAPACITY_EXPANDER_STORAGE_SLOTS = 16;
+const DEFAULT_WORLD_LOOKUP: WorldLookup = { tileByKey: MAP_TILE_BY_KEY, depositByKey: DEPOSIT_BY_KEY };
+const BASE_STARTER_INVENTORY: Inventory = {
+  'Mesh Controller': 1,
+};
+const TEST_LOADOUT_INVENTORY: Inventory = {
+  'Manual Generator': 2,
+  'Basic Miner': 1,
+  'Basic Pump': 1,
+  'Steam Turbine': 1,
+  'Storage Container': 1,
+  'Storage Tank': 1,
+  'Battery Buffer': 1,
+  'Basic Smelter': 1,
+  'Bending Machine': 1,
+  'Bronze Item Input Hatch': 8,
+  'Bronze Item Output Hatch': 8,
+  'Bronze Fluid Input Hatch': 8,
+  'Bronze Fluid Output Hatch': 8,
+  'LV Energy Output Hatch': 8,
+  'LV Energy Input Hatch': 8,
+  'LV Energy Cable': 64,
+  'Tin Item Pipe': 64,
+  'Copper Fluid Pipe': 64,
+};
 
 export class FactorySimulation {
   private tick = 0;
@@ -204,27 +238,13 @@ export class FactorySimulation {
   private readonly manualCraftQueue: QueuedManualCraftJob[] = [];
   private readonly machineStates = new Map<string, MachineRuntimeState>();
   private readonly reservedInventory: Inventory = {};
-  private readonly inventory: Inventory = {
-    'Mesh Controller': 1,
-    'Manual Generator': 2,
-    'Basic Miner': 1,
-    'Basic Pump': 1,
-    'Steam Turbine': 1,
-    'Storage Container': 1,
-    'Storage Tank': 1,
-    'Battery Buffer': 1,
-    'Basic Smelter': 1,
-    'Bending Machine': 1,
-    'Bronze Item Input Hatch': 8,
-    'Bronze Item Output Hatch': 8,
-    'Bronze Fluid Input Hatch': 8,
-    'Bronze Fluid Output Hatch': 8,
-    'LV Energy Output Hatch': 8,
-    'LV Energy Input Hatch': 8,
-    'LV Energy Cable': 64,
-    'Tin Item Pipe': 64,
-    'Copper Fluid Pipe': 64,
-  };
+  private readonly inventory: Inventory;
+  private readonly world: WorldLookup;
+
+  constructor(options: FactorySimulationOptions = {}) {
+    this.world = options.world ?? DEFAULT_WORLD_LOOKUP;
+    this.inventory = { ...BASE_STARTER_INVENTORY, ...(options.includeTestLoadout ?? true ? TEST_LOADOUT_INVENTORY : {}) };
+  }
 
   step(placements: MachinePlacement[], slotsByKey: Map<string, SlotGrid>, energyLinks: EnergyLink[], pipeLinks: PipeLink[]): FactoryStepResult {
     // The simulation intentionally receives every placement, independent of the camera/render window.
@@ -689,7 +709,7 @@ export class FactorySimulation {
       return null;
     }
 
-    const deposit = DEPOSIT_BY_KEY.get(key);
+    const deposit = this.world.depositByKey.get(key);
     if (!deposit) {
       state.status = 'No deposit under drill.';
       return null;
@@ -739,7 +759,7 @@ export class FactorySimulation {
       return null;
     }
 
-    const fluid = pumpFluidForPlacement(placement);
+    const fluid = pumpFluidForPlacement(placement, this.world);
     if (!fluid) {
       state.status = 'Pump must sit on water or an oil deposit.';
       return null;
@@ -1139,7 +1159,7 @@ export class FactorySimulation {
       internalStored,
       internalCapacity: internalCapacityForState(state),
       internalContents: state.internalEnergy > 0 ? [['EU', state.internalEnergy], ...internalContents] : internalContents,
-      activeRecipe: recipeSnapshotForPlacement(placement, state),
+      activeRecipe: recipeSnapshotForPlacement(placement, state, this.world),
       workSeconds: state.workSeconds,
       active: state.active,
       status: state.status,
@@ -1623,7 +1643,7 @@ function portSnapshotForState(state: MachineRuntimeState, hatch: HatchRuntimeSta
   return { ...hatch };
 }
 
-function recipeSnapshotForPlacement(placement: MachinePlacement, state: MachineRuntimeState): MachineRecipeSnapshot | null {
+function recipeSnapshotForPlacement(placement: MachinePlacement, state: MachineRuntimeState, world: WorldLookup): MachineRecipeSnapshot | null {
   const euPerSecond = (machineId: MachinePlacement['machineId']) => Math.abs(MACHINES[machineId].power) * ENERGY_TICKS_PER_SECOND;
   if (placement.machineId === 'manual_generator') {
     return {
@@ -1636,7 +1656,7 @@ function recipeSnapshotForPlacement(placement: MachinePlacement, state: MachineR
   }
 
   if (placement.machineId === 'drill') {
-    const deposit = DEPOSIT_BY_KEY.get(hexKey(placement));
+    const deposit = world.depositByKey.get(hexKey(placement));
     const depositDef = deposit ? DEPOSITS[deposit.depositId] : null;
     if (!depositDef || depositDef.kind === 'fluid') return null;
     return {
@@ -1649,7 +1669,7 @@ function recipeSnapshotForPlacement(placement: MachinePlacement, state: MachineR
   }
 
   if (placement.machineId === 'pump') {
-    const fluid = pumpFluidForPlacement(placement);
+    const fluid = pumpFluidForPlacement(placement, world);
     if (!fluid) return null;
     return {
       name: `Pump ${fluid}`,
@@ -1736,11 +1756,11 @@ function describeHatchEndpoint(endpoint: EnergyLink['output'], placement: Machin
   return `${MACHINES[placement.machineId].name} ${endpoint.edgeId}/${endpoint.slotIndex + 1} (${endpoint.key})`;
 }
 
-function pumpFluidForPlacement(placement: MachinePlacement): string | null {
+function pumpFluidForPlacement(placement: MachinePlacement, world: WorldLookup): string | null {
   const key = hexKey(placement);
-  const deposit = DEPOSIT_BY_KEY.get(key);
+  const deposit = world.depositByKey.get(key);
   if (deposit?.depositId === 'oil') return 'Oil';
-  const tile = MAP_TILE_BY_KEY.get(key);
+  const tile = world.tileByKey.get(key);
   if (tile?.terrain === 'water') return 'Water';
   return null;
 }
