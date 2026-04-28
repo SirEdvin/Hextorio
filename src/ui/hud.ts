@@ -1,5 +1,6 @@
 import { BUILDABLE_MACHINE_IDS, BUILD_ITEM_BY_MACHINE_ID, compatibleHatchesForMachine, DEPOSITS, EDGES, ENERGY_TICKS_PER_SECOND, HATCH_TYPE_BY_ITEM, HATCH_TYPES, hasFixedHatches, LV_CABLE_ITEM, MACHINES, MATERIAL_BY_NAME, TERRAINS, type DepositPlacement, type EdgeId, type HatchTypeId, type MachineDef, type MachineId, type MachinePlacement, type ManualRecipeDef, type MaterialDef, type MapTile, type SlotGrid } from '../game/data';
 import type { MachineStateSnapshot, PowerGridSnapshot } from '../game/systems/factory';
+import type { QuestView } from '../game/systems/quests';
 
 interface ManualCraftJobView {
   id: number;
@@ -57,6 +58,7 @@ export interface QolSettings {
 }
 
 export interface HudState {
+  playerName: string;
   selectedKey: string | null;
   selectedTile?: MapTile;
   selectedPlacement?: MachinePlacement;
@@ -91,6 +93,7 @@ export interface HudState {
   objectiveComplete: boolean;
   logisticsSummary: LogisticsSummary;
   qolSettings: QolSettings;
+  quests: QuestView[];
 }
 
 interface HudCallbacks {
@@ -120,7 +123,7 @@ interface HudCallbacks {
   loadGame(): void;
 }
 
-export type HudPage = 'world' | 'crafting' | 'logistics' | 'qol';
+export type HudPage = 'world' | 'crafting' | 'logistics' | 'quests' | 'settings';
 export type ConnectionMode = 'none' | 'energy' | 'item_logistics' | 'fluid_logistics';
 type LogisticsTab = 'energy' | 'items' | 'fluids';
 
@@ -463,7 +466,8 @@ export class HudController {
           <button class="tab ${this.activePage === 'world' ? 'active' : ''}" data-page="world" type="button">World</button>
           <button class="tab ${this.activePage === 'crafting' ? 'active' : ''}" data-page="crafting" type="button">Manual Crafting</button>
           <button class="tab ${this.activePage === 'logistics' ? 'active' : ''}" data-page="logistics" type="button">Logistics</button>
-          <button class="tab ${this.activePage === 'qol' ? 'active' : ''}" data-page="qol" type="button">QoL</button>
+          <button class="tab ${this.activePage === 'quests' ? 'active' : ''}" data-page="quests" type="button">Quests</button>
+          <button class="tab ${this.activePage === 'settings' ? 'active' : ''}" data-page="settings" type="button">Game Settings</button>
           <button class="tab" type="button" disabled>Mesh</button>
         </nav>
         <div class="overlay-switch" aria-label="World overlay modes">
@@ -478,6 +482,7 @@ export class HudController {
           <span class="resource"><i class="resource-dot storage"></i>Storage <b>${escapeHtml(storageText)}</b></span>
           <span class="resource"><i class="resource-dot mesh"></i>Machines <b>${state.placementsCount} placed</b></span>
         </div>
+        <span class="player-readout">${escapeHtml(state.playerName)}</span>
         <span class="build-readout"><b>${escapeHtml(build)}</b></span>
         <button class="hud-button" data-save-game type="button">Save</button>
         <button class="hud-button" data-load-game type="button">Load</button>
@@ -555,7 +560,8 @@ export class HudController {
   private renderMainPanel(state: HudState): string {
     if (this.activePage === 'world') return this.renderInspector(state);
     if (this.activePage === 'logistics') return this.renderLogisticsPage(state);
-    if (this.activePage === 'qol') return this.renderQolPage(state);
+    if (this.activePage === 'quests') return this.renderQuestsPage(state);
+    if (this.activePage === 'settings') return this.renderSettingsPage(state);
     return this.renderCraftingPage(state);
   }
 
@@ -697,43 +703,61 @@ export class HudController {
     `;
   }
 
-  private renderQolPage(state: HudState): string {
-    const autoChecked = state.qolSettings.autoInstallHatches ? 'checked' : '';
-    const hatchPlanRows = [
-      ['Rotary Drill', '1 EU input, 1 item output'],
-      ['Aquifer Pump', '1 EU input, 1 fluid output'],
-      ['Steam Turbine', '1 item input, 1 fluid input, 1 EU output'],
-      ['Processing machines', '1 EU input, 1 item input, 1 item output'],
-    ].map(([machine, plan]) => `<div class="qol-plan-row"><b>${escapeHtml(machine)}</b><span>${escapeHtml(plan)}</span></div>`).join('');
-    const suggestions = [
-      ['Auto-select connector', 'After installing hatches, pick the best cable or pipe tool for the active overlay.'],
-      ['Return-safe highlight', 'Warn on the world before returning a machine that still has buffers or live links.'],
-      ['One-click collect outputs', 'Collect all item output hatches from all machines into active controller storage.'],
-      ['Placement ghost hints', 'Show required deposit, water, and hatch needs directly on the build ghost.'],
-    ].map(([title, body]) => `<article class="qol-suggestion"><b>${escapeHtml(title)}</b><p>${escapeHtml(body)}</p></article>`).join('');
+  private renderQuestsPage(state: HudState): string {
+    const completedCount = state.quests.filter((quest) => quest.completed).length;
+    const questCards = state.quests.map((quest, index) => {
+      const status = quest.completed ? 'complete' : quest.active ? quest.ready ? 'ready' : 'active' : 'locked';
+      const statusText = quest.completed ? 'Complete' : quest.active ? quest.ready ? 'Ready' : 'Active' : 'Locked';
+      const rewards = Object.entries(quest.rewards)
+        .map(([item, amount]) => `<span>${amount} ${escapeHtml(item)}</span>`)
+        .join('');
+      return `
+        <article class="quest-card ${status}">
+          <div class="quest-step">${index + 1}</div>
+          <div class="quest-copy">
+            <div class="quest-heading"><h3>${escapeHtml(quest.title)}</h3><span>${statusText}</span></div>
+            <p>${escapeHtml(quest.summary)}</p>
+            <em>${escapeHtml(quest.objective)}</em>
+            <div class="quest-rewards"><b>Reward</b>${rewards}</div>
+          </div>
+        </article>
+      `;
+    }).join('');
 
     return `
-      <main class="page-panel qol-page">
+      <main class="page-panel quests-page">
         <div class="page-title">
           <div>
-            <h2>QoL Settings</h2>
-            <p>Automation helpers for repetitive setup. These should reduce clicks without hiding logistics rules or consuming free resources.</p>
+            <h2>Quests</h2>
+            <p>Follow these steps to bootstrap storage, mining, logistics, rubber, and your first circuit.</p>
+          </div>
+          <span>${completedCount}/${state.quests.length} complete</span>
+        </div>
+        <section class="quest-list" data-scroll-key="quest-list">${questCards}</section>
+      </main>
+    `;
+  }
+
+  private renderSettingsPage(state: HudState): string {
+    const autoChecked = state.qolSettings.autoInstallHatches ? 'checked' : '';
+
+    return `
+      <main class="page-panel settings-page">
+        <div class="page-title">
+          <div>
+            <h2>Game Settings</h2>
+            <p>Adjust helpers that affect setup clicks. These settings never create free resources.</p>
           </div>
           <span>${state.qolSettings.autoInstallHatches ? 'helpers on' : 'manual setup'}</span>
         </div>
-        <section class="qol-dashboard">
+        <section class="settings-dashboard">
           <article class="qol-setting-card primary">
             <label class="qol-toggle">
               <input data-qol-setting="autoInstallHatches" type="checkbox" ${autoChecked} />
               <span><b>Auto-install sensible hatches on placement</b><em>Consumes hatch items from controller storage</em></span>
             </label>
-            <p>New machines get the best currently available hatch item for each sensible role. If a hatch item is missing, the machine is still placed and the missing hatch is reported.</p>
-            <div class="qol-plan-list">${hatchPlanRows}</div>
+            <p>When enabled, newly placed machines consume matching stored hatch items for their common input/output roles.</p>
           </article>
-          <section class="qol-suggestions">
-            <div class="panel-title"><span>Candidate QoL</span><em>next options</em></div>
-            ${suggestions}
-          </section>
         </section>
       </main>
     `;
@@ -1207,7 +1231,7 @@ function isLogisticsTab(value: string | undefined): value is LogisticsTab {
 }
 
 function isHudPage(value: string | undefined): value is HudPage {
-  return value === 'world' || value === 'crafting' || value === 'logistics' || value === 'qol';
+  return value === 'world' || value === 'crafting' || value === 'logistics' || value === 'quests' || value === 'settings';
 }
 
 function isQolSetting(value: string | undefined): value is keyof QolSettings {

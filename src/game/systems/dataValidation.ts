@@ -18,6 +18,7 @@ import {
   type MachineRecipeDef,
   type ManualRecipeDef,
 } from '../data';
+import { QUESTS } from './quests';
 
 const SPECIAL_CONTENT = new Set(['EU']);
 
@@ -39,6 +40,7 @@ export function validateGameData(): string[] {
   validateSlotLayouts(errors);
   MANUAL_RECIPES.forEach((recipe) => validateManualRecipe(errors, recipe, knownContent));
   MACHINE_RECIPES.forEach((recipe) => validateMachineRecipe(errors, recipe, knownContent));
+  QUESTS.forEach((quest) => validateInventory(errors, quest.rewards, knownContent, `Quest ${quest.id} reward`));
 
   if (!MATERIAL_BY_NAME[LV_CABLE_ITEM]) errors.push(`${LV_CABLE_ITEM} is missing from materials.`);
   return errors;

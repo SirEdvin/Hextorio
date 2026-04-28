@@ -30,6 +30,7 @@ import {
   type SlotGrid,
 } from '../data';
 import { FactorySimulation, type PipeFlowSnapshot, type SerializedFactorySimulation } from '../systems/factory';
+import { DEFAULT_QUEST_STATS, firstCompletableQuest, getQuestViews, type QuestStats } from '../systems/quests';
 import { hexCorners, hexKey, hexToPixel, isoProject } from '../hex';
 import { drawDeposit, drawHexSelection, drawHexTile, drawMachine, WORLD_HEX_SIZE, WORLD_TILT } from '../rendering/worldRenderer';
 import { HudController, type ConnectionMode, type HudPage, type LogisticsSummary, type QolSettings } from '../../ui/hud';
@@ -99,6 +100,8 @@ const TERRAIN_CHUNK_SIZE = 12;
 const MAX_TERRAIN_CHUNK_TEXTURES = 160;
 const GAME_SAVE_STORAGE_KEY = 'hextorio:save:v1';
 const GAME_SAVE_VERSION = 1;
+const PLAYER_NAME_STORAGE_KEY = 'hextorio:player-name';
+const LAUNCH_MODE_STORAGE_KEY = 'hextorio:launch-mode';
 const QOL_SETTINGS_STORAGE_KEY = 'hextorio:qol-settings';
 const DEFAULT_QOL_SETTINGS: QolSettings = {
   autoInstallHatches: true,
@@ -113,7 +116,10 @@ interface GameSaveData {
   pipeLinks: PipeLink[];
   selectedKey: string | null;
   camera: { scrollX: number; scrollY: number; zoom: number };
+  playerName: string;
   qolSettings: QolSettings;
+  completedQuestIds: string[];
+  questStats: QuestStats;
   simulation: SerializedFactorySimulation;
 }
 
@@ -148,7 +154,10 @@ export class GameScene extends Phaser.Scene {
   private connectionDragSource: HatchEndpoint | null = null;
   private connectionDragPoint: { x: number; y: number } | null = null;
   private hudPage: HudPage = 'world';
+  private playerName = readPlayerName();
   private qolSettings: QolSettings = loadQolSettings();
+  private completedQuestIds = new Set<string>();
+  private questStats: QuestStats = { ...DEFAULT_QUEST_STATS };
   private lastMessage = 'Select a tile, mine deposits from the inspector, or drag a building from Build.';
   private pointerDownAt: Phaser.Math.Vector2 | null = null;
   private cameraScrollAt: Phaser.Math.Vector2 | null = null;
@@ -201,13 +210,16 @@ export class GameScene extends Phaser.Scene {
     this.setupCameraControls();
     this.setCameraBounds();
     const loadedSave = readGameSave();
-    if (loadedSave) {
+    const launchMode = readLaunchMode();
+    if (launchMode !== 'new' && loadedSave) {
       this.applySaveData(loadedSave);
       this.lastMessage = `Loaded autosave from ${formatSavedAt(loadedSave.savedAt)}.`;
       this.renderWorld();
     } else {
+      this.lastMessage = `Welcome, ${this.playerName}. Place your Mesh Controller to start.`;
       this.centerCamera(false);
     }
+    clearLaunchMode();
     this.publishHudState();
 
     this.time.addEvent({
@@ -249,6 +261,9 @@ export class GameScene extends Phaser.Scene {
     this.connectionDragPoint = null;
     this.recentPipeFlows = [];
     this.nextPipeFlowId = 1;
+    this.playerName = readPlayerName();
+    this.completedQuestIds = new Set();
+    this.questStats = { ...DEFAULT_QUEST_STATS };
     this.placements.forEach((placement) => this.slotsByKey.set(hexKey(placement), slotsForMachine(placement.machineId)));
   }
 
@@ -293,7 +308,10 @@ export class GameScene extends Phaser.Scene {
       pipeLinks: this.pipeLinks.map((link) => ({ ...cloneEnergyLink(link), pipeItem: link.pipeItem })),
       selectedKey: this.selectedKey,
       camera: { scrollX: camera.scrollX, scrollY: camera.scrollY, zoom: camera.zoom },
+      playerName: this.playerName,
       qolSettings: { ...this.qolSettings },
+      completedQuestIds: [...this.completedQuestIds],
+      questStats: { ...this.questStats },
       simulation: this.simulation.serialize(),
     };
   }
@@ -310,6 +328,7 @@ export class GameScene extends Phaser.Scene {
     this.energyLinks = save.energyLinks.map(cloneEnergyLink);
     this.pipeLinks = save.pipeLinks.map((link) => ({ ...cloneEnergyLink(link), pipeItem: link.pipeItem }));
     this.selectedKey = save.selectedKey;
+    this.playerName = readPlayerName();
     this.buildMachineId = null;
     this.buildPreviewKey = null;
     this.draggingBuild = false;
@@ -321,7 +340,10 @@ export class GameScene extends Phaser.Scene {
     this.connectionDragSource = null;
     this.connectionDragPoint = null;
     this.recentPipeFlows = [];
-    this.qolSettings = { autoInstallHatches: save.qolSettings.autoInstallHatches ?? DEFAULT_QOL_SETTINGS.autoInstallHatches };
+    this.qolSettings = { autoInstallHatches: save.qolSettings?.autoInstallHatches ?? DEFAULT_QOL_SETTINGS.autoInstallHatches };
+    this.completedQuestIds = new Set(save.completedQuestIds ?? []);
+    this.questStats = { ...DEFAULT_QUEST_STATS, ...(save.questStats ?? {}) };
+    savePlayerName(this.playerName);
     saveQolSettings(this.qolSettings);
 
     const camera = this.cameras.main;
@@ -1073,8 +1095,12 @@ export class GameScene extends Phaser.Scene {
     if (depositDef.kind === 'fluid') {
       this.lastMessage = `${depositDef.name} requires a pump.`;
     } else {
-      if (this.simulation.storeInventoryItem(depositDef.item, this.placements, 1)) this.lastMessage = `Mined 1 ${depositDef.item} into controller storage.`;
-      else this.lastMessage = this.simulation.hasActiveStorageNetwork(this.placements) ? 'Controller storage is full.' : 'Place a Mesh Controller before mining into storage.';
+      if (this.simulation.storeInventoryItem(depositDef.item, this.placements, 1)) {
+        this.questStats.manualMined += 1;
+        this.lastMessage = `Mined 1 ${depositDef.item} into controller storage.`;
+      } else {
+        this.lastMessage = this.simulation.hasActiveStorageNetwork(this.placements) ? 'Controller storage is full.' : 'Place a Mesh Controller before mining into storage.';
+      }
     }
 
     this.publishHudState();
@@ -1670,7 +1696,12 @@ export class GameScene extends Phaser.Scene {
     const selectedPlacement = this.selectedKey ? this.placements.find((placement) => hexKey(placement) === this.selectedKey) : undefined;
     const selectedTile = this.selectedKey ? MAP_TILE_BY_KEY.get(this.selectedKey) : undefined;
     const selectedDeposit = this.selectedKey ? DEPOSIT_BY_KEY.get(this.selectedKey) : undefined;
-    const snapshot = this.simulation.getSnapshot(this.placements, this.slotsByKey, this.energyLinks);
+    let snapshot = this.simulation.getSnapshot(this.placements, this.slotsByKey, this.energyLinks);
+    const questMessage = this.updateQuestProgress(snapshot);
+    if (questMessage) {
+      this.lastMessage = questMessage;
+      snapshot = this.simulation.getSnapshot(this.placements, this.slotsByKey, this.energyLinks);
+    }
     const selectedPowerGridId = this.selectedKey
       ? snapshot.powerGrids
         .filter((grid) => grid.keys.includes(this.selectedKey ?? ''))
@@ -1679,6 +1710,7 @@ export class GameScene extends Phaser.Scene {
 
     this.hud.update({
       selectedKey: this.selectedKey,
+      playerName: this.playerName,
       selectedTile,
       selectedPlacement,
       selectedMachine: selectedPlacement ? MACHINES[selectedPlacement.machineId] : undefined,
@@ -1695,8 +1727,38 @@ export class GameScene extends Phaser.Scene {
       selectedPowerGridId,
       logisticsSummary: this.getLogisticsSummary(),
       qolSettings: this.qolSettings,
+      quests: this.getQuestViews(snapshot),
       ...snapshot,
     });
+  }
+
+  private updateQuestProgress(snapshot: ReturnType<FactorySimulation['getSnapshot']>): string | null {
+    const quest = firstCompletableQuest(this.completedQuestIds, this.questContext(snapshot));
+    if (!quest) return null;
+
+    if (!this.simulation.storeInventoryItems(quest.rewards, this.placements)) {
+      return `Quest ready: ${quest.title}. Free controller storage space to receive the reward.`;
+    }
+
+    this.completedQuestIds.add(quest.id);
+    return `Quest complete: ${quest.title}. Reward: ${formatReward(quest.rewards)}.`;
+  }
+
+  private getQuestViews(snapshot: ReturnType<FactorySimulation['getSnapshot']>) {
+    return getQuestViews(this.completedQuestIds, this.questContext(snapshot));
+  }
+
+  private questContext(snapshot: ReturnType<FactorySimulation['getSnapshot']>) {
+    return {
+      playerName: this.playerName,
+      storageOnline: snapshot.storageOnline,
+      placements: this.placements,
+      inventoryCount: (item: string) => this.simulation.getInventoryCount(item, this.placements),
+      machineStates: snapshot.machineStates,
+      pipeLinks: this.pipeLinks,
+      objectiveComplete: snapshot.objectiveComplete,
+      stats: this.questStats,
+    };
   }
 
   private getLogisticsSummary(): LogisticsSummary {
@@ -2034,6 +2096,39 @@ function readGameSave(): GameSaveData | null {
   }
 }
 
+function readPlayerName(): string {
+  try {
+    return globalThis.localStorage?.getItem(PLAYER_NAME_STORAGE_KEY)?.trim() || 'Engineer';
+  } catch {
+    return 'Engineer';
+  }
+}
+
+function savePlayerName(playerName: string): void {
+  try {
+    globalThis.localStorage?.setItem(PLAYER_NAME_STORAGE_KEY, playerName.trim() || 'Engineer');
+  } catch {
+    // Player name is cosmetic; ignore storage failures.
+  }
+}
+
+function readLaunchMode(): 'new' | 'load' | null {
+  try {
+    const mode = globalThis.sessionStorage?.getItem(LAUNCH_MODE_STORAGE_KEY);
+    return mode === 'new' || mode === 'load' ? mode : null;
+  } catch {
+    return null;
+  }
+}
+
+function clearLaunchMode(): void {
+  try {
+    globalThis.sessionStorage?.removeItem(LAUNCH_MODE_STORAGE_KEY);
+  } catch {
+    // Launch mode is session-only; ignore storage failures.
+  }
+}
+
 function cloneEnergyLink<T extends EnergyLink>(link: T): T {
   return {
     ...link,
@@ -2046,6 +2141,10 @@ function formatSavedAt(savedAt: string): string {
   const date = new Date(savedAt);
   if (Number.isNaN(date.getTime())) return 'unknown time';
   return date.toLocaleString();
+}
+
+function formatReward(rewards: Inventory): string {
+  return Object.entries(rewards).map(([item, amount]) => `${amount} ${item}`).join(', ');
 }
 
 function loadQolSettings(): QolSettings {
