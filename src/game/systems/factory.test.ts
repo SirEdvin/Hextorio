@@ -61,6 +61,15 @@ function runTicks(simulation: FactorySimulation, placement: MachinePlacement, sl
   }
 }
 
+function fillStorageSlots(simulation: FactorySimulation, placements: MachinePlacement[], slotsByKey = new Map<string, SlotGrid>()): void {
+  let index = 0;
+  while (simulation.getSnapshot(placements, slotsByKey, []).storageSlotsUsed < simulation.getSnapshot(placements, slotsByKey, []).storageSlotsCapacity) {
+    const stored = simulation.storeInventoryItem(`Storage Filler ${index}`, placements, 1);
+    expect(stored).toBe(true);
+    index += 1;
+  }
+}
+
 function canRunFromInventory(inventory: Inventory, recipe: MachineRecipeDef): boolean {
   return Object.entries(recipe.inputs ?? {}).every(([content, amount]) => (inventory[content] ?? 0) >= amount);
 }
@@ -226,6 +235,7 @@ describe('FactorySimulation controller-backed storage', () => {
 
     expect(simulation.startManualRecipe('basic_miner', [])).toContain('Place a Mesh Controller');
     expect(simulation.storeInventoryItem('Iron Ore', [], 1)).toBe(false);
+    expect(simulation.storeInventoryItem('Mesh Controller', [], 1)).toBe(false);
   });
 
   it('unlocks stored items and storage writes once a controller is placed', () => {
@@ -233,9 +243,53 @@ describe('FactorySimulation controller-backed storage', () => {
     const placements: MachinePlacement[] = [{ q: 0, r: 0, machineId: 'controller' }];
 
     expect(simulation.getSnapshot(placements, new Map(), []).storageOnline).toBe(true);
+    expect(simulation.getSnapshot(placements, new Map(), []).storageSlotsCapacity).toBe(32);
     expect(simulation.getInventoryCount('Basic Miner', placements)).toBe(1);
     expect(simulation.storeInventoryItem('Iron Ore', placements, 1)).toBe(true);
     expect(simulation.getInventoryCount('Iron Ore', placements)).toBe(1);
+  });
+
+  it('rejects new storage stacks when controller storage slots are full', () => {
+    const simulation = new FactorySimulation();
+    const placements: MachinePlacement[] = [{ q: 0, r: 0, machineId: 'controller' }];
+    fillStorageSlots(simulation, placements);
+
+    expect(simulation.storeInventoryItem('Overflow Item', placements, 1)).toBe(false);
+    expect(simulation.storeInventoryItem('Basic Miner', placements, 1)).toBe(true);
+  });
+
+  it('does not drain machine output hatches when collection would overflow controller storage', () => {
+    const { simulation, placement, slotsByKey, state } = createMachine('bender', [
+      ['S', 0, 'item_out'],
+    ]);
+    const controller: MachinePlacement = { q: 1, r: 0, machineId: 'controller' };
+    const placements = [controller, placement];
+    fillStorageSlots(simulation, placements, slotsByKey);
+    store(hatch(state, 'S'), 'Overflow Plate', 1);
+
+    const message = simulation.collectMachineBuffer(hexKey(placement), placements);
+
+    expect(message).toContain('Controller storage is full');
+    expect(hatch(state, 'S').content).toBe('Overflow Plate');
+    expect(hatch(state, 'S').stored).toBe(1);
+  });
+
+  it('keeps completed manual craft jobs queued when output storage is full', () => {
+    const simulation = new FactorySimulation();
+    const placements: MachinePlacement[] = [{ q: 0, r: 0, machineId: 'controller' }];
+    expect(simulation.storeInventoryItem('Copper Ingot', placements, 4)).toBe(true);
+    expect(simulation.storeInventoryItem('Tin Ingot', placements, 2)).toBe(true);
+    expect(simulation.startManualRecipe('bronze_ingot', placements)).toContain('Queued');
+
+    simulation.step(placements, new Map(), [], []);
+    fillStorageSlots(simulation, placements);
+    for (let tick = 0; tick < 7; tick += 1) simulation.step(placements, new Map(), [], []);
+
+    const snapshot = simulation.getSnapshot(placements, new Map(), []);
+    expect(snapshot.manualCraftQueue).toHaveLength(1);
+    expect(snapshot.manualCraftQueue[0].waiting).toBe(true);
+    expect(snapshot.manualCraftQueue[0].remainingSeconds).toBe(0);
+    expect(simulation.getInventoryCount('Bronze Ingot', placements)).toBe(0);
   });
 
   it('allows deploying the starter Mesh Controller while storage is offline', () => {

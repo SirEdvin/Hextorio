@@ -165,6 +165,9 @@ const STORAGE_ITEM_CAPACITY = STORAGE_CONTENT_TYPES * LV_ITEM_HATCH_CAPACITY;
 const STORAGE_FLUID_CAPACITY = STORAGE_CONTENT_TYPES * LV_FLUID_HATCH_CAPACITY;
 const BATTERY_BUFFER_CAPACITY = 6 * LV_HATCH_ENERGY_CAPACITY;
 const STARTER_CONTROLLER_ITEM = 'Mesh Controller';
+const MESH_CONTROLLER_STORAGE_SLOTS = 32;
+const STORAGE_CONTROLLER_STORAGE_SLOTS = 64;
+const CAPACITY_EXPANDER_STORAGE_SLOTS = 16;
 
 export class FactorySimulation {
   private tick = 0;
@@ -283,13 +286,22 @@ export class FactorySimulation {
   }
 
   storeInventoryItem(item: string, placements: MachinePlacement[], amount = 1): boolean {
-    if (!this.canStoreInventoryItem(item, placements)) return false;
-    this.produce({ [item]: amount });
+    return this.storeInventoryItems({ [item]: amount }, placements);
+  }
+
+  storeInventoryItems(items: Inventory, placements: MachinePlacement[]): boolean {
+    if (!this.canStoreInventoryItems(items, placements)) return false;
+    this.produce(items);
     return true;
   }
 
-  canStoreInventoryItem(item: string, placements: MachinePlacement[]): boolean {
-    return canAccessStoredItem(item, placements);
+  canStoreInventoryItem(item: string, placements: MachinePlacement[], amount = 1): boolean {
+    return this.canStoreInventoryItems({ [item]: amount }, placements);
+  }
+
+  canStoreInventoryItems(items: Inventory, placements: MachinePlacement[]): boolean {
+    if (!this.hasActiveStorageNetwork(placements)) return false;
+    return this.canFitInventory(items, placements);
   }
 
   startManualRecipe(recipeId: string, placements: MachinePlacement[] = []): string {
@@ -302,6 +314,10 @@ export class FactorySimulation {
       const summary = this.describeManualCraftPlan(recipeId, placements);
       const missing = summary.missing.slice(0, 3).map(([item, amount]) => `${amount} ${item}`).join(', ');
       return missing ? `Missing raw materials for ${recipe.name}: ${missing}.` : `Missing ingredients for ${recipe.name}.`;
+    }
+
+    if (!this.canFitPlannedCraftOutputs(plan.recipes, placements)) {
+      return `Controller storage needs a free slot before crafting ${recipe.name}.`;
     }
 
     this.reserve(plan.reservations);
@@ -342,17 +358,22 @@ export class FactorySimulation {
     const collected: Inventory = {};
     if (state.machineId === 'storage') {
       addInventory(collected, state.internalBuffer);
-      state.internalBuffer = {};
     }
     Object.values(state.hatches).forEach((hatch) => {
       if (hatch.typeId !== 'item_out' || !hatch.content || hatch.stored <= 0) return;
       collected[hatch.content] = (collected[hatch.content] ?? 0) + hatch.stored;
-      hatch.content = null;
-      hatch.stored = 0;
     });
 
     const entries = Object.entries(collected);
     if (entries.length === 0) return 'Machine output hatches are empty.';
+    if (!this.canFitInventory(collected, placements)) return 'Controller storage is full. Free a storage slot before collecting outputs.';
+
+    if (state.machineId === 'storage') state.internalBuffer = {};
+    Object.values(state.hatches).forEach((hatch) => {
+      if (hatch.typeId !== 'item_out' || !hatch.content || hatch.stored <= 0) return;
+      hatch.content = null;
+      hatch.stored = 0;
+    });
 
     this.produce(collected);
     const summary = entries.map(([item, amount]) => `${amount} ${item}`).join(', ');
@@ -438,7 +459,7 @@ export class FactorySimulation {
         name: job.name,
         remainingSeconds: job.remainingSeconds,
         totalSeconds: job.totalSeconds,
-        waiting: !job.started && !this.hasReservedInputs(job.inputs),
+        waiting: job.waiting || (!job.started && !this.hasReservedInputs(job.inputs)),
         started: job.started,
       })),
       manualCraftPlans: this.describeManualCraftPlans(placements),
@@ -462,8 +483,15 @@ export class FactorySimulation {
       job.waiting = false;
     }
 
+    job.waiting = false;
     job.remainingSeconds -= 1;
     if (job.remainingSeconds > 0) return null;
+
+    if (!this.canFitInventory(job.outputs, placements)) {
+      job.remainingSeconds = 0;
+      job.waiting = true;
+      return `Waiting for controller storage space to finish ${job.name}.`;
+    }
 
     this.manualCraftQueue.shift();
     this.produce(job.outputs);
@@ -1360,7 +1388,44 @@ export class FactorySimulation {
 
   private computeStorageSlotsCapacity(placements: MachinePlacement[]): number {
     if (!this.hasActiveStorageNetwork(placements)) return 0;
-    return Math.max(32, Object.values(this.inventory).filter((amount) => amount > 0).length);
+    return placements.reduce((total, placement) => {
+      if (placement.machineId === 'controller') return total + MESH_CONTROLLER_STORAGE_SLOTS;
+      if (placement.machineId === 'netctrl') return total + STORAGE_CONTROLLER_STORAGE_SLOTS;
+      if (placement.machineId === 'netcap') return total + CAPACITY_EXPANDER_STORAGE_SLOTS;
+      return total;
+    }, 0);
+  }
+
+  private canFitInventory(outputs: Inventory | undefined, placements: MachinePlacement[]): boolean {
+    if (!outputs || Object.values(outputs).every((amount) => amount <= 0)) return true;
+
+    const capacity = this.computeStorageSlotsCapacity(placements);
+    if (capacity <= 0) return false;
+
+    const occupied = new Set(
+      Object.entries(this.inventory)
+        .filter(([, amount]) => amount > 0)
+        .map(([item]) => item),
+    );
+    Object.entries(outputs).forEach(([item, amount]) => {
+      if (amount > 0) occupied.add(item);
+    });
+    return occupied.size <= capacity;
+  }
+
+  private canFitPlannedCraftOutputs(recipes: (typeof MANUAL_RECIPES)[number][], placements: MachinePlacement[]): boolean {
+    const capacity = this.computeStorageSlotsCapacity(placements);
+    if (capacity <= 0) return false;
+
+    const simulated: Inventory = { ...this.inventory };
+    for (const recipe of recipes) {
+      Object.entries(recipe.inputs).forEach(([item, amount]) => {
+        simulated[item] = Math.max(0, (simulated[item] ?? 0) - amount);
+      });
+      addInventory(simulated, recipe.outputs);
+      if (Object.values(simulated).filter((amount) => amount > 0).length > capacity) return false;
+    }
+    return true;
   }
 
   private hasAvailable(cost: Inventory | undefined, placements: MachinePlacement[]): boolean {

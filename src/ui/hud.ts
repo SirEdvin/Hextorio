@@ -443,7 +443,7 @@ export class HudController {
     const powerText = shownPowerGrid
       ? `${Math.round(shownPowerGrid.stored)} / ${shownPowerGrid.capacity} EU (${shownPowerGrid.label})`
       : state.powerGrids.length > 1 ? `${state.powerGrids.length} separate grids` : 'no EU hatch buffers';
-    const storageText = state.storageOnline ? `${state.inventory.length} storage stacks` : 'controller offline';
+    const storageText = formatStorageSlots(state);
     const build = state.connectionMode !== 'none'
       ? `${connectionModeLabel(state.connectionMode)} overlay${state.selectedConnectorItem ? `: ${state.selectedConnectorItem}` : ''}`
       : state.buildMachineId ? `Placing ${MACHINES[state.buildMachineId].name}` : 'Drag buildings from Build';
@@ -540,7 +540,7 @@ export class HudController {
   private renderStoragePanel(state: HudState): string {
     return `
       <aside class="hud-panel storage-panel">
-        <div class="panel-title"><span>Workshop</span><em>Manual cache</em></div>
+        <div class="panel-title"><span>Storage</span><em>${escapeHtml(formatStorageSlots(state))}</em></div>
         <div class="inventory-grid expanded" data-scroll-key="storage-inventory">${this.renderInventory(state, state.inventory.length, true)}</div>
       </aside>
     `;
@@ -972,11 +972,15 @@ export class HudController {
     return `
       <footer class="hud-status">
         <span>objective <b>${state.objectiveComplete ? 'low circuit complete' : 'craft low-level circuit'}</b></span>
-        <span>storage <b>${state.storageOnline ? `${state.inventory.length} stacks` : 'controller offline'}</b></span>
+        <span>storage <b>${escapeHtml(formatStorageSlots(state))}</b></span>
         <span>${escapeHtml(state.message)}</span>
       </footer>
     `;
   }
+}
+
+function formatStorageSlots(state: HudState): string {
+  return state.storageOnline ? `${state.storageSlotsUsed}/${state.storageSlotsCapacity} slots` : 'controller offline';
 }
 
 function escapeHtml(value: string): string {

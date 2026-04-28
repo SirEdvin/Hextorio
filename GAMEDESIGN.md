@@ -134,6 +134,7 @@ The active engine direction is Phaser 3. The game is fundamentally 2D/isometric 
 - The simulation ticks every second for all placed machines in the current prototype, independent of camera/render distance.
 - The current test scope starts with two manual generators, rotary drill/basic miner, pump, steam turbine, storage container, storage tank, battery buffer, smelter, bending machine, starter hatches, 64 LV energy cables, 64 tin item pipes, and 64 copper fluid pipes so power/logistics overlays can be tested quickly.
 - Inventory access is controller-backed: before placing the starter Mesh Controller, only that controller is accessible for deployment; manual crafting, mining into storage, building from storage, hatch installation, connector use, and refunds require an active placed controller.
+- Active controller storage has finite item-stack slots: each Mesh Controller provides 32 slots, each Storage Controller provides 64 slots, and each Capacity Expander provides 16 slots. Existing stacks can grow, but creating a new stored item type requires a free slot; output collection and manual crafting must wait rather than overflow or lose items.
 - Power is stored in installed energy hatches, not in the air or in machine bodies; there is no global electricity buffer.
 - LV energy input/output hatches store 38400 EU and move 32 EU/t.
 - LV energy cables create direct virtual links between energy hatches; energy grids are built from hatch endpoint graph nodes and battery-buffer ports, not from occupied world tiles or whole machine keys.

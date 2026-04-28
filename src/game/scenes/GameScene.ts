@@ -22,6 +22,7 @@ import {
   type EdgeId,
   type EnergyLink,
   type HatchTypeId,
+  type Inventory,
   type MachineId,
   type MachinePlacement,
   type MapTile,
@@ -913,7 +914,9 @@ export class GameScene extends Phaser.Scene {
 
     const hatchItem = HATCH_ITEM_BY_TYPE[hatchType];
     if (hatchItem && !this.simulation.storeInventoryItem(hatchItem, this.placements)) {
-      this.lastMessage = `Place a Mesh Controller before removing ${HATCH_TYPES[hatchType].name}.`;
+      this.lastMessage = this.simulation.hasActiveStorageNetwork(this.placements)
+        ? `Controller storage needs a free slot before removing ${HATCH_TYPES[hatchType].name}.`
+        : `Place a Mesh Controller before removing ${HATCH_TYPES[hatchType].name}.`;
       this.publishHudState();
       return;
     }
@@ -951,7 +954,7 @@ export class GameScene extends Phaser.Scene {
       this.lastMessage = `${depositDef.name} requires a pump.`;
     } else {
       if (this.simulation.storeInventoryItem(depositDef.item, this.placements, 1)) this.lastMessage = `Mined 1 ${depositDef.item} into controller storage.`;
-      else this.lastMessage = 'Place a Mesh Controller before mining into storage.';
+      else this.lastMessage = this.simulation.hasActiveStorageNetwork(this.placements) ? 'Controller storage is full.' : 'Place a Mesh Controller before mining into storage.';
     }
 
     this.publishHudState();
@@ -989,12 +992,7 @@ export class GameScene extends Phaser.Scene {
       return;
     }
 
-    if (!this.simulation.storeInventoryItem(buildItem, this.placements)) {
-      this.lastMessage = `No active controller storage for ${buildItem}.`;
-      this.publishHudState();
-      return;
-    }
-
+    const refundItems: Inventory = { [buildItem]: 1 };
     let refundedHatches = 0;
     if (slots && !hasFixedHatches(placement.machineId)) {
       EDGES.forEach((edge) => {
@@ -1002,11 +1000,24 @@ export class GameScene extends Phaser.Scene {
           if (hatchType === 'empty') return;
           const hatchItem = HATCH_ITEM_BY_TYPE[hatchType];
           if (!hatchItem) return;
-          this.simulation.storeInventoryItem(hatchItem, this.placements);
+          refundItems[hatchItem] = (refundItems[hatchItem] ?? 0) + 1;
           refundedHatches += 1;
         });
       });
     }
+    const linkRefunds = this.linkRefundsForMachine(this.selectedKey);
+    Object.entries(linkRefunds).forEach(([item, amount]) => {
+      refundItems[item] = (refundItems[item] ?? 0) + amount;
+    });
+
+    if (!this.simulation.storeInventoryItems(refundItems, this.placements)) {
+      this.lastMessage = this.simulation.hasActiveStorageNetwork(this.placements)
+        ? `Controller storage needs a free slot before returning ${buildItem}.`
+        : `No active controller storage for ${buildItem}.`;
+      this.publishHudState();
+      return;
+    }
+
     const removedConnections = this.removeLinksForMachine(this.selectedKey);
 
     this.placements.splice(placementIndex, 1);
@@ -1021,13 +1032,22 @@ export class GameScene extends Phaser.Scene {
     const removedEnergy = this.energyLinks.filter((link) => linkTouchesMachine(link, machineKey));
     const removedPipes = this.pipeLinks.filter((link) => linkTouchesMachine(link, machineKey));
 
-    if (removedEnergy.length > 0) this.simulation.storeInventoryItem(LV_CABLE_ITEM, this.placements, removedEnergy.length);
-    removedPipes.forEach((link) => this.simulation.storeInventoryItem(link.pipeItem, this.placements, 1));
-
     this.energyLinks = this.energyLinks.filter((link) => !linkTouchesMachine(link, machineKey));
     this.pipeLinks = this.pipeLinks.filter((link) => !linkTouchesMachine(link, machineKey));
     this.recentPipeFlows = this.recentPipeFlows.filter((flow) => flow.fromKey !== machineKey && flow.toKey !== machineKey);
     return removedEnergy.length + removedPipes.length;
+  }
+
+  private linkRefundsForMachine(machineKey: string): Inventory {
+    const refunds: Inventory = {};
+    const removedEnergy = this.energyLinks.filter((link) => linkTouchesMachine(link, machineKey));
+    const removedPipes = this.pipeLinks.filter((link) => linkTouchesMachine(link, machineKey));
+
+    if (removedEnergy.length > 0) refunds[LV_CABLE_ITEM] = removedEnergy.length;
+    removedPipes.forEach((link) => {
+      refunds[link.pipeItem] = (refunds[link.pipeItem] ?? 0) + 1;
+    });
+    return refunds;
   }
 
   private setupCameraControls(): void {
@@ -1478,7 +1498,9 @@ export class GameScene extends Phaser.Scene {
 
     if (existingIndex >= 0) {
       if (!this.simulation.storeInventoryItem(connectorItem, this.placements, 1)) {
-        this.lastMessage = `Place a Mesh Controller before removing ${connectorItem} links.`;
+        this.lastMessage = this.simulation.hasActiveStorageNetwork(this.placements)
+          ? `Controller storage needs a free slot before removing ${connectorItem} links.`
+          : `Place a Mesh Controller before removing ${connectorItem} links.`;
         return false;
       }
       if (mode === 'energy') this.energyLinks.splice(existingIndex, 1);
