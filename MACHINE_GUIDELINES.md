@@ -76,7 +76,7 @@ shift hue while the plinth silhouette stays consistent.
 
 ## 5. The naming + file pattern
 
-Every machine renderer is a function in `art.jsx`:
+Every machine renderer is represented in `src/game/rendering/machineArt.ts`:
 
 ```jsx
 function MachineDrill({ width = 130, height = 110 }) {

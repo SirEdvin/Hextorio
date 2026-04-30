@@ -35,7 +35,6 @@ npm run build
 - `src/game/rendering/worldRenderer.ts` draws hexes, deposits, machine plinths, rigs, and hatch rings.
 - `src/game/systems/factory.ts` runs the first simulation loop.
 - `src/ui/hud.ts` renders the HTML HUD overlay.
-- `Hextorio.html`, `art.jsx`, `stage.jsx`, `rails.jsx`, `styles.css`, and `MACHINE_GUIDELINES.md` remain as design-source references.
 
 ## Current Prototype
 
