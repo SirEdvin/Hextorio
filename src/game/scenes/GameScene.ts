@@ -32,7 +32,8 @@ import { FactorySimulation, type PipeFlowSnapshot, type SerializedFactorySimulat
 import { DEFAULT_QUEST_STATS, firstCompletableQuest, getQuestViews, type QuestStats } from '../systems/quests';
 import { createWorld } from '../worldGenerator';
 import { hexCorners, hexKey, hexToPixel, isoProject } from '../hex';
-import { drawDeposit, drawHexSelection, drawHexTile, drawMachine, WORLD_HEX_SIZE, WORLD_TILT } from '../rendering/worldRenderer';
+import { drawDeposit, drawHexSelection, drawHexTile, drawMachineHatches, WORLD_HEX_SIZE, WORLD_TILT } from '../rendering/worldRenderer';
+import { MACHINE_ART_HEIGHT, MACHINE_ART_IDS, MACHINE_ART_WIDTH, machineStateFromActive, machineSvgDataUri, machineTextureKey, type MachineRenderState } from '../rendering/machineArt';
 import { HudController, type ConnectionMode, type HudPage, type LogisticsSummary, type QolSettings } from '../../ui/hud';
 
 interface PositionedTile extends MapTile {
@@ -181,6 +182,17 @@ export class GameScene extends Phaser.Scene {
 
   constructor() {
     super('GameScene');
+  }
+
+  preload(): void {
+    MACHINE_ART_IDS.forEach((machineId) => {
+      (['idle', 'working', 'paused'] as const).forEach((state) => {
+        this.load.svg(machineTextureKey(machineId, state), machineSvgDataUri(machineId, state), {
+          width: MACHINE_ART_WIDTH,
+          height: MACHINE_ART_HEIGHT,
+        });
+      });
+    });
   }
 
   create(): void {
@@ -413,7 +425,8 @@ export class GameScene extends Phaser.Scene {
     this.drawLogisticsPipes(pipes, placementByKey);
     this.worldLayer.add(pipes);
 
-    const machines = this.add.graphics();
+    const machines = this.add.container(0, 0);
+    const machineHatches = this.add.graphics();
     sortedTiles.forEach((tile) => {
       const key = hexKey(tile);
       const placement = placementByKey.get(key);
@@ -422,9 +435,11 @@ export class GameScene extends Phaser.Scene {
       const slots = this.slotsByKey.get(key);
       const renderSlots = this.previewSlots(key, slots);
       const state = this.simulation.getMachineState(placement, slots);
-      drawMachine(machines, tile.x, tile.y - 33, MACHINES[placement.machineId], resolveTier(slots), renderSlots, this.shouldShowHatchWheel(key, placement), state, this.tickPhase());
+      machines.add(this.createMachineSprite(tile.x, tile.y, placement.machineId, machineStateFromActive(state.active)));
+      drawMachineHatches(machineHatches, tile.x, tile.y + 4, renderSlots, this.shouldShowHatchWheel(key, placement));
     });
     this.worldLayer.add(machines);
+    this.worldLayer.add(machineHatches);
 
     const overlay = this.add.graphics();
     this.drawConnectionOverlay(overlay, sortedTiles, placementByKey);
@@ -435,12 +450,15 @@ export class GameScene extends Phaser.Scene {
       const blocked = previewTile ? !this.canPlaceMachineOnTile(this.buildMachineId, this.buildPreviewKey, placementByKey) : true;
       if (previewTile) {
         const positioned = this.positionTile(previewTile);
-        const preview = this.add.graphics().setAlpha(blocked ? 0.24 : 0.52);
-        drawMachine(preview, positioned.x, positioned.y - 33, MACHINES[this.buildMachineId], 0, undefined, false, undefined, this.tickPhase());
+        const preview = this.createMachineSprite(positioned.x, positioned.y, this.buildMachineId, 'paused').setAlpha(blocked ? 0.24 : 0.52);
         this.worldLayer.add(preview);
       }
     }
 
+  }
+
+  private createMachineSprite(x: number, y: number, machineId: MachineId, state: MachineRenderState): Phaser.GameObjects.Image {
+    return this.add.image(x, y, machineTextureKey(machineId, state)).setOrigin(0.5, 0.64).setScale(0.76);
   }
 
   private previewSlots(key: string, slots: SlotGrid | undefined): SlotGrid | undefined {

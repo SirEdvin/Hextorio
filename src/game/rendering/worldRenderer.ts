@@ -114,6 +114,10 @@ export function drawMachine(
   if (selected && slots) drawHatchRing(graphics, x, y + 1, slots);
 }
 
+export function drawMachineHatches(graphics: Phaser.GameObjects.Graphics, x: number, y: number, slots: SlotGrid | undefined, showEmpty = false): void {
+  if (slots) drawHatchRing(graphics, x, y + 1, slots, showEmpty);
+}
+
 function drawTerrainDetails(graphics: Phaser.GameObjects.Graphics, x: number, y: number, terrain: TerrainDef): void {
   if (terrain.id === 'water') {
     graphics.lineStyle(1.2, terrain.accent, 0.55);
@@ -495,13 +499,14 @@ function drawMachineRig(graphics: Phaser.GameObjects.Graphics, x: number, y: num
   }
 }
 
-function drawHatchRing(graphics: Phaser.GameObjects.Graphics, x: number, y: number, slots: SlotGrid): void {
-  const wheel = hatchWheelMetrics(slots);
+function drawHatchRing(graphics: Phaser.GameObjects.Graphics, x: number, y: number, slots: SlotGrid, showEmpty = true): void {
+  const wheel = showEmpty ? hatchWheelMetrics(slots) : { ring: 32, socketSize: 10 };
   EDGES.forEach((edge) => {
     const edgeSlots = slots[edge.id] ?? [];
     slotOffsets(edgeSlots.length).forEach((offset, slotIndex) => {
       const angle = (Math.PI / 180) * (edge.angle + offset * 18);
       const typeId = edgeSlots[slotIndex] ?? 'empty';
+      if (!showEmpty && typeId === 'empty') return;
       const chipX = x + Math.sin(angle) * wheel.ring;
       const chipY = y - 18 - Math.cos(angle) * wheel.ring * WORLD_TILT;
       drawHatchSocket(graphics, chipX, chipY, typeId, wheel.socketSize, typeId === 'empty' ? 0.5 : 0.95);

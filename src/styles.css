@@ -320,8 +320,22 @@ button { font: inherit; }
   overflow: hidden;
 }
 
+.dev-selected-machine-card.needs-improvement {
+  border-color: color-mix(in srgb, var(--family-accent, var(--violet)), #2f3845 28%);
+  background:
+    linear-gradient(180deg, rgba(255, 250, 242, 0.9), rgba(255, 246, 230, 0.74)),
+    color-mix(in srgb, var(--family-accent, var(--violet)), transparent 84%);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--family-accent, var(--violet)), transparent 78%);
+}
+
 .dev-selected-machine-card .dev-machine-stage {
   height: 116px;
+}
+
+.dev-selected-machine-card.needs-improvement .dev-machine-stage {
+  background:
+    radial-gradient(circle at 50% 58%, color-mix(in srgb, var(--family-accent, var(--violet)), transparent 72%), transparent 39%),
+    linear-gradient(180deg, rgba(255, 248, 235, 0.96), rgba(244, 229, 205, 0.58));
 }
 
 .dev-selected-machine-card.family-processing { --family-accent: var(--cyan); }
@@ -360,6 +374,14 @@ button { font: inherit; }
   line-height: 1;
 }
 
+.dev-selected-machine-copy h3 {
+  margin: 0;
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: 17px;
+  line-height: 1.05;
+}
+
 .dev-selected-machine-copy b {
   color: var(--ink-2);
   font-size: 13px;
@@ -370,6 +392,135 @@ button { font: inherit; }
   color: var(--ink-2);
   font-size: 12px;
   line-height: 1.42;
+}
+
+.dev-review-panel {
+  display: grid;
+  gap: 10px;
+  margin: 0 0 18px;
+  padding: 14px;
+  border: 1px solid rgba(44, 37, 29, 0.1);
+  border-radius: 18px;
+  background: rgba(255, 250, 242, 0.72);
+}
+
+.dev-review-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.dev-review-header > div:first-child {
+  display: grid;
+  gap: 3px;
+}
+
+.dev-review-header b {
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: 18px;
+}
+
+.dev-review-header span,
+.dev-review-notes span,
+.dev-review-status {
+  color: var(--ink-3);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.dev-review-panel p {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.dev-review-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.dev-review-button,
+.dev-review-toggle {
+  min-height: 30px;
+  border: 1px solid rgba(47, 56, 69, 0.18);
+  border-radius: 999px;
+  background: #2f3845;
+  color: #fffaf2;
+  cursor: pointer;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.dev-review-button {
+  padding: 0 12px;
+}
+
+.dev-review-button.subtle {
+  background: #fffaf2;
+  color: var(--ink-2);
+}
+
+.dev-review-button:disabled,
+.dev-review-toggle:disabled {
+  cursor: not-allowed;
+  opacity: 0.48;
+}
+
+.dev-review-notes {
+  display: grid;
+  gap: 5px;
+}
+
+.dev-review-notes textarea,
+.dev-review-output {
+  width: 100%;
+  padding: 10px 11px;
+  border: 1px solid var(--rail-line);
+  border-radius: 12px;
+  background: #fffaf2;
+  color: var(--ink);
+  font: 12px/1.45 var(--font-body);
+  resize: vertical;
+}
+
+.dev-review-notes textarea {
+  min-height: 70px;
+}
+
+.dev-review-output {
+  min-height: 122px;
+  font-family: var(--font-mono);
+}
+
+.dev-card-actions {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 6px;
+  align-self: end;
+}
+
+.dev-review-toggle {
+  width: 100%;
+  align-self: end;
+  background: rgba(255, 250, 242, 0.76);
+  color: var(--ink-2);
+}
+
+.dev-review-toggle[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--family-accent, var(--violet)), #2f3845 32%);
+  background: #2f3845;
+  color: #fffaf2;
+  box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.18), 0 0 0 2px color-mix(in srgb, var(--family-accent, var(--violet)), transparent 74%);
 }
 
 .dev-approach-board {
@@ -1536,6 +1687,275 @@ button.dev-machine-card:focus-visible {
     radial-gradient(circle at 50% 58%, rgba(0, 0, 0, 0.07), transparent 34%),
     linear-gradient(180deg, rgba(255, 248, 235, 0.9), rgba(244, 229, 205, 0.45));
 }
+
+.dev-machine-svg {
+  position: relative;
+  z-index: 2;
+  width: 128px;
+  height: 104px;
+  overflow: visible;
+  --accent: #25c7dc;
+  --accent-deep: #087b8b;
+  --body: #ded2bf;
+  --body-2: #9d9080;
+  --edge: #292622;
+  --panel: #232629;
+  --glass: #a7edf5;
+  --light: #fff1bf;
+  animation: dev-machine-bob 1.9s ease-in-out infinite;
+  animation-delay: var(--delay);
+  filter: drop-shadow(0 9px 8px rgba(45, 32, 22, 0.18));
+}
+
+.dev-machine-svg.family-processing,
+.dev-machine-svg.family-extraction,
+.dev-machine-svg.family-fluid,
+.dev-machine-svg.family-logistics {
+  --accent: #25c7dc;
+  --accent-deep: #087b8b;
+  --glass: #a7edf5;
+}
+
+.dev-machine-svg.family-network {
+  --accent: #a768ff;
+  --accent-deep: #56308f;
+  --glass: #d4b8ff;
+}
+
+.dev-machine-svg.family-power {
+  --accent: #ff9c32;
+  --accent-deep: #9e531f;
+  --glass: #ffd68f;
+}
+
+.dev-machine-svg * {
+  vector-effect: non-scaling-stroke;
+}
+
+.dev-machine-svg .plinth-left,
+.dev-machine-svg .plinth-right,
+.dev-machine-svg .plinth-top,
+.dev-machine-svg .plinth-port,
+.dev-machine-svg .body,
+.dev-machine-svg .white,
+.dev-machine-svg .body-dark,
+.dev-machine-svg .panel,
+.dev-machine-svg .drawer,
+.dev-machine-svg .track,
+.dev-machine-svg .bucket,
+.dev-machine-svg .network-shell,
+.dev-machine-svg .terminal,
+.dev-machine-svg .ore,
+.dev-machine-svg .chute,
+.dev-machine-svg .drill-bit,
+.dev-machine-svg .spark,
+.dev-machine-svg .core,
+.dev-machine-svg .gauge,
+.dev-machine-svg .glass,
+.dev-machine-svg .fluid,
+.dev-machine-svg .heat,
+.dev-machine-svg .flame,
+.dev-machine-svg .light,
+.dev-machine-svg .accent,
+.dev-machine-svg .wheel,
+.dev-machine-svg .gear,
+.dev-machine-svg .roller,
+.dev-machine-svg .valve,
+.dev-machine-svg .fan,
+.dev-machine-svg .smoke-puff {
+  stroke-linejoin: round;
+}
+
+.dev-machine-svg .plinth-left { fill: #17191b; stroke: #0e1011; stroke-width: 2; }
+.dev-machine-svg .plinth-right { fill: #0f1112; stroke: #0e1011; stroke-width: 2; }
+.dev-machine-svg .plinth-top { fill: #2d3033; stroke: #101214; stroke-width: 2; }
+.dev-machine-svg .plinth-trim {
+  fill: none;
+  stroke: var(--accent);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 4.5;
+  filter: drop-shadow(0 0 4px color-mix(in srgb, var(--accent), transparent 38%));
+}
+.dev-machine-svg .plinth-port { fill: #0e1011; stroke: rgba(255, 255, 255, 0.18); stroke-width: 1; }
+
+.dev-machine-svg .body { fill: var(--body); stroke: var(--edge); stroke-width: 2; }
+.dev-machine-svg .white { fill: #f2eadf; stroke: var(--edge); stroke-width: 2; }
+.dev-machine-svg .body-dark { fill: #393633; stroke: #151719; stroke-width: 2; }
+.dev-machine-svg .panel,
+.dev-machine-svg .terminal { fill: var(--panel); stroke: #111315; stroke-width: 2; }
+.dev-machine-svg .drawer { fill: #c9b9a4; stroke: var(--edge); stroke-width: 1.8; }
+.dev-machine-svg .track { fill: #2b2d2f; stroke: #111315; stroke-width: 2; }
+.dev-machine-svg .bucket { fill: var(--body-2); stroke: var(--edge); stroke-width: 2; }
+.dev-machine-svg .network-shell { fill: rgba(45, 48, 51, 0.86); stroke: var(--accent-deep); stroke-width: 2; }
+.dev-machine-svg .ore { fill: #4a4039; stroke: #201b17; stroke-width: 1.8; }
+.dev-machine-svg .chute { fill: #3a3d40; stroke: #151719; stroke-width: 1.8; }
+.dev-machine-svg .glass { fill: var(--glass); stroke: var(--accent-deep); stroke-width: 1.8; opacity: 0.82; }
+
+.dev-machine-svg .accent,
+.dev-machine-svg .core,
+.dev-machine-svg .gauge {
+  fill: var(--accent);
+  stroke: var(--accent-deep);
+  stroke-width: 1.7;
+  filter: drop-shadow(0 0 5px color-mix(in srgb, var(--accent), transparent 36%));
+}
+
+.dev-machine-svg .light { fill: var(--light); stroke: #c98824; stroke-width: 1.5; }
+.dev-machine-svg .heat,
+.dev-machine-svg .flame {
+  fill: #ff9c32;
+  stroke: #9e531f;
+  stroke-width: 1.5;
+  filter: drop-shadow(0 0 7px rgba(255, 136, 45, 0.58));
+}
+
+.dev-machine-svg .heat-window {
+  fill: #ff9c32;
+  stroke: #292622;
+  stroke-width: 2;
+  filter: drop-shadow(0 0 8px rgba(255, 136, 45, 0.48));
+}
+
+.dev-machine-svg .fluid {
+  fill: #62d5e8;
+  stroke: #229eb4;
+  stroke-width: 1.5;
+  filter: drop-shadow(0 0 5px rgba(98, 213, 232, 0.34));
+}
+
+.dev-machine-svg .wheel,
+.dev-machine-svg .gear,
+.dev-machine-svg .roller,
+.dev-machine-svg .valve {
+  fill: #d9cbb6;
+  stroke: var(--panel);
+  stroke-width: 4;
+}
+
+.dev-machine-svg .gear {
+  stroke-dasharray: 5 3;
+}
+
+.dev-machine-svg .fan,
+.dev-machine-svg .drill-bit,
+.dev-machine-svg .spark {
+  fill: var(--accent);
+  stroke: var(--accent-deep);
+  stroke-width: 1.8;
+}
+
+.dev-machine-svg .smoke-puff {
+  fill: rgba(214, 224, 229, 0.72);
+  stroke: rgba(116, 128, 134, 0.54);
+  stroke-width: 1;
+}
+
+.dev-machine-svg .strut,
+.dev-machine-svg .pipe-line,
+.dev-machine-svg .fluid-line,
+.dev-machine-svg .accent-line,
+.dev-machine-svg .accent-link,
+.dev-machine-svg .antenna,
+.dev-machine-svg .boom,
+.dev-machine-svg .pump-beam,
+.dev-machine-svg .crank,
+.dev-machine-svg .needle,
+.dev-machine-svg .spray,
+.dev-machine-svg .pour {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.dev-machine-svg .strut,
+.dev-machine-svg .pipe-line,
+.dev-machine-svg .antenna,
+.dev-machine-svg .boom,
+.dev-machine-svg .pump-beam,
+.dev-machine-svg .crank {
+  stroke: var(--panel);
+  stroke-width: 5;
+}
+
+.dev-machine-svg .fluid-line,
+.dev-machine-svg .accent-line,
+.dev-machine-svg .accent-link {
+  stroke: var(--accent);
+  stroke-width: 4;
+  filter: drop-shadow(0 0 4px color-mix(in srgb, var(--accent), transparent 34%));
+}
+
+.dev-machine-svg .spray { stroke: #b8f4ff; stroke-width: 3; opacity: 0.78; }
+.dev-machine-svg .pour { stroke: #ff9c32; stroke-width: 5; filter: drop-shadow(0 0 6px rgba(255, 136, 45, 0.56)); }
+.dev-machine-svg .needle { stroke: #151719; stroke-width: 2; }
+
+.dev-machine-svg .spin,
+.dev-machine-svg .spin-slow,
+.dev-machine-svg .spin-fast,
+.dev-machine-svg .spin-reverse,
+.dev-machine-svg .drill-spin,
+.dev-machine-svg .pulse,
+.dev-machine-svg .flicker,
+.dev-machine-svg .glow,
+.dev-machine-svg .press-pulse,
+.dev-machine-svg .slide,
+.dev-machine-svg .bend,
+.dev-machine-svg .feed,
+.dev-machine-svg .slosh,
+.dev-machine-svg .dig,
+.dev-machine-svg .nod,
+.dev-machine-svg .drip,
+.dev-machine-svg .charge,
+.dev-machine-svg .zap,
+.dev-machine-svg .puff-a,
+.dev-machine-svg .puff-b,
+.dev-machine-svg .bubble-a,
+.dev-machine-svg .bubble-b,
+.dev-machine-svg .spray-a,
+.dev-machine-svg .spray-b,
+.dev-machine-svg .chip-a,
+.dev-machine-svg .chip-b,
+.dev-machine-svg .orbit-a,
+.dev-machine-svg .orbit-b {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.dev-machine-svg .spin { animation: dev-rotor-spin 1.2s linear infinite; animation-delay: var(--delay); }
+.dev-machine-svg .spin-slow { animation: dev-rotor-spin 2s linear infinite; animation-delay: var(--delay); }
+.dev-machine-svg .spin-fast { animation: dev-rotor-spin 0.7s linear infinite; animation-delay: var(--delay); }
+.dev-machine-svg .spin-reverse { animation: dev-rotor-spin 1.1s linear infinite reverse; animation-delay: var(--delay); }
+.dev-machine-svg .drill-spin { animation: dev-drill 0.7s linear infinite; }
+.dev-machine-svg .pulse { animation: dev-light-pulse 1.2s ease-in-out infinite; animation-delay: var(--delay); }
+.dev-machine-svg .flicker { animation: dev-flicker 0.45s ease-in-out infinite; }
+.dev-machine-svg .glow { animation: dev-glow 1s ease-in-out infinite; }
+.dev-machine-svg .press-pulse { animation: dev-press 1.35s ease-in-out infinite; animation-delay: var(--delay); }
+.dev-machine-svg .slide { animation: dev-slide 1.8s ease-in-out infinite; animation-delay: var(--delay); }
+.dev-machine-svg .bend { animation: dev-bend 1.4s ease-in-out infinite; animation-delay: var(--delay); }
+.dev-machine-svg .feed { animation: dev-feed 1.2s linear infinite; }
+.dev-machine-svg .slosh { animation: dev-slosh 1.4s ease-in-out infinite; }
+.dev-machine-svg .dig { animation: dev-dig 1.7s ease-in-out infinite; animation-delay: var(--delay); }
+.dev-machine-svg .nod { animation: dev-nod 1.4s ease-in-out infinite; animation-delay: var(--delay); }
+.dev-machine-svg .drip { animation: dev-drip 1.3s ease-in infinite; }
+.dev-machine-svg .charge { animation: dev-charge 1.5s ease-in-out infinite; animation-delay: var(--delay); }
+.dev-machine-svg .zap { animation: dev-zap 0.9s ease-in-out infinite; }
+.dev-machine-svg .puff-a { animation: dev-smoke 1.55s ease-out infinite; }
+.dev-machine-svg .puff-b { animation: dev-smoke 1.55s ease-out infinite 0.55s; }
+.dev-machine-svg .bubble-a { animation: dev-bubble 1.6s ease-in-out infinite; }
+.dev-machine-svg .bubble-b { animation: dev-bubble 1.9s ease-in-out infinite 0.35s; }
+.dev-machine-svg .spray-a { animation: dev-spray 1.2s ease-out infinite; }
+.dev-machine-svg .spray-b { animation: dev-spray 1.45s ease-out infinite 0.22s; }
+.dev-machine-svg .chip-a { animation: dev-chip 1.1s ease-out infinite; }
+.dev-machine-svg .chip-b { animation: dev-chip 1.25s ease-out infinite 0.24s; }
+.dev-machine-svg .orbit-a { animation: dev-rotor-spin 2s linear infinite; }
+.dev-machine-svg .orbit-b { animation: dev-rotor-spin 1.2s linear infinite reverse; }
+
+.dev-machine-svg .delay-a { animation-delay: calc(var(--delay) + 0.2s); }
+.dev-machine-svg .delay-b { animation-delay: calc(var(--delay) + 0.4s); }
+.dev-machine-svg .crank.spin-slow { transform-box: view-box; transform-origin: 85px 51px; }
+.dev-machine-svg .fan.spin-fast { transform-box: view-box; transform-origin: 57px 52px; }
+.dev-machine-svg.machine-orewasher .gear { stroke-width: 2.5; }
 
 @keyframes dev-machine-bob {
   0%, 100% { transform: translateY(1px); }
