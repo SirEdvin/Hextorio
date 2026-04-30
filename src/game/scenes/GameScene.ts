@@ -33,7 +33,7 @@ import { DEFAULT_QUEST_STATS, firstCompletableQuest, getQuestViews, type QuestSt
 import { createWorld } from '../worldGenerator';
 import { hexCorners, hexKey, hexToPixel, isoProject } from '../hex';
 import { drawDeposit, drawHexSelection, drawHexTile, drawMachineHatches, WORLD_HEX_SIZE, WORLD_TILT } from '../rendering/worldRenderer';
-import { MACHINE_ART_HEIGHT, MACHINE_ART_IDS, MACHINE_ART_WIDTH, machineStateFromActive, machineSvgDataUri, machineTextureKey, type MachineRenderState } from '../rendering/machineArt';
+import { MACHINE_ART_IDS, machineStateFromActive, machineSvgDataUri, machineTextureKey, type MachineRenderState } from '../rendering/machineArt';
 import { HudController, type ConnectionMode, type HudPage, type LogisticsSummary, type QolSettings } from '../../ui/hud';
 
 interface PositionedTile extends MapTile {
@@ -187,10 +187,7 @@ export class GameScene extends Phaser.Scene {
   preload(): void {
     MACHINE_ART_IDS.forEach((machineId) => {
       (['idle', 'working', 'paused'] as const).forEach((state) => {
-        this.load.svg(machineTextureKey(machineId, state), machineSvgDataUri(machineId, state), {
-          width: MACHINE_ART_WIDTH,
-          height: MACHINE_ART_HEIGHT,
-        });
+        this.load.image(machineTextureKey(machineId, state), machineSvgDataUri(machineId, state));
       });
     });
   }
@@ -240,6 +237,7 @@ export class GameScene extends Phaser.Scene {
     } else {
       this.lastMessage = `Welcome, ${this.playerName}. Place your Mesh Controller to start.`;
       this.centerCamera(false);
+      this.renderWorld();
     }
     clearLaunchMode();
     this.publishHudState();
